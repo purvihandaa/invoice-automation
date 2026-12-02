@@ -1,0 +1,12 @@
+fastapi==0.165.0
+uvicorn==0.54.0
+python-multipart==0.0.32
+pdfplumber==0.11.10
+pillow==12.3.0
+pytesseract==0.3.13
+rapidfuzz==3.14.6
+python-dateutil==2.9.0.post0
+pydantic==2.13.5
+anthropic==2.14.0
+httpx[socks]==0.29.0
+reportlab==5.0.1

@@ -1,0 +1,8 @@
+vendor_id,name,gstin,city,status,bank_name,account_no,ifsc,email,category
+V001,Apex Office Supplies Pvt Ltd,07AAKCA7712M1ZC,New Delhi,approved,HDFC Bank,50200041374821,HDFC0001234,accounts@apexoffice.in,Office furniture & supplies
+V002,Bluestone IT Services LLP,29AAQFB3390P1ZL,Bengaluru,approved,Axis Bank,917020045563310,UTIB0000432,billing@bluestoneit.com,IT consulting
+V003,Coastal Packaging Industries,27AAHFC5521D1ZT,Navi Mumbai,approved,Kotak Mahindra Bank,3812004417,KKBK0000652,finance@coastalpack.in,Packaging material
+V004,Greenleaf Facility Services,07AAJFG2208H1ZN,New Delhi,approved,ICICI Bank,057105004417,ICIC0000571,ar@greenleaffs.in,Facility management
+V005,Kiran Electricals & Hardware,06ABMPK6630Q1Z2,Gurugram,approved,Punjab National Bank,0612002100045519,PUNB0061200,kiranelectricals@gmail.com,Electricals
+V006,Metro Logistics Co,09AAGCM1187L1Z1,Noida,blocked,State Bank of India,38455102291,SBIN0011456,ops@metrologistics.co.in,Logistics
+V007,Sunrise Stationers,07ADKPS4410C1ZT,New Delhi,approved,Bank of Baroda,29870200001187,BARB0KAROLB,sunrisestationers@yahoo.in,Stationery

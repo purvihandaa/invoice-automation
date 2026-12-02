@@ -1,0 +1,92 @@
+[
+  {
+    "file": "01_apex_clean_happy_path.pdf",
+    "kind": "happy",
+    "title": "Clean invoice, exact PO match",
+    "story": "Apex bills the full furniture order on PO-4501. Text PDF, explicit PO, every line matches the PO and the goods receipt.",
+    "expected": "APPROVED",
+    "vendor": "Apex Office Supplies Pvt Ltd",
+    "total": 339840.0,
+    "scanned": false
+  },
+  {
+    "file": "02_coastal_gst_inclusive.pdf",
+    "kind": "happy",
+    "title": "Different layout, GST-inclusive prices",
+    "story": "Coastal quotes prices inclusive of GST in its own layout. The process converts them to pre-tax values before comparing with the PO. One unit price is 1.2% above the PO, which is inside tolerance, so it is approved with a note.",
+    "expected": "APPROVED_WITH_NOTES",
+    "vendor": "Coastal Packaging Industries",
+    "total": 256650.0,
+    "scanned": false
+  },
+  {
+    "file": "03_sunrise_scanned_happy_path.pdf",
+    "kind": "happy",
+    "title": "Scanned invoice (no text layer)",
+    "story": "Sunrise sends a scanned paper invoice. The model reads the page image, then the process validates and matches the extracted values.",
+    "expected": "APPROVED",
+    "vendor": "Sunrise Stationers",
+    "total": 54811.0,
+    "scanned": true
+  },
+  {
+    "file": "04_bluestone_split_po_overbilling.pdf",
+    "kind": "edge",
+    "title": "Split PO \u2014 cumulative overbilling",
+    "story": "Bluestone bills PO-4472 in milestones. This third invoice looks fine on its own, but with the two invoices already paid it takes implementation hours to 440 against 400 ordered, and the PO to 107.6% of its value.",
+    "expected": "ON_HOLD",
+    "vendor": "Bluestone IT Services LLP",
+    "total": 454300.0,
+    "scanned": false
+  },
+  {
+    "file": "05_apex_duplicate_resubmission_scan.pdf",
+    "kind": "edge",
+    "title": "Duplicate \u2014 already-paid invoice re-sent as a scan",
+    "story": "Apex re-sends September's invoice INV-2026-0042 (already paid) as a scan, with the number printed as INV/2026/0042. An exact-match check would miss it; the normalised number + vendor + amount check catches it.",
+    "expected": "REJECTED",
+    "vendor": "Apex Office Supplies Pvt Ltd",
+    "total": 73750.0,
+    "scanned": true
+  },
+  {
+    "file": "06_kiran_missing_po_reference.pdf",
+    "kind": "edge",
+    "title": "No PO reference \u2014 PO must be inferred",
+    "story": "Kiran's invoice has no PO number and item names differ from the PO. Kiran has two open POs that share an item. The process scores both, proposes PO-4512 with its reasoning, and holds for one-click confirmation instead of paying against an assumed PO.",
+    "expected": "ON_HOLD",
+    "vendor": "Kiran Electricals & Hardware",
+    "total": 176244.8,
+    "scanned": false
+  },
+  {
+    "file": "07_greenleaf_bank_details_changed.pdf",
+    "kind": "edge",
+    "title": "Bank account differs from vendor master",
+    "story": "Everything matches PO-4509 perfectly, but the remittance account on the invoice is not the one on file. That is the classic payment-fraud pattern, so it is held for verification regardless of the match.",
+    "expected": "ON_HOLD",
+    "vendor": "Greenleaf Facility Services",
+    "total": 113870.0,
+    "scanned": false
+  },
+  {
+    "file": "08_apex_billed_more_than_received.pdf",
+    "kind": "edge",
+    "title": "Billed quantity exceeds goods received",
+    "story": "Apex bills all 100 chairs on PO-4515, but the warehouse has only received 60. The 3-way match (invoice vs PO vs goods receipt) holds it.",
+    "expected": "ON_HOLD",
+    "vendor": "Apex Office Supplies Pvt Ltd",
+    "total": 817740.0,
+    "scanned": false
+  },
+  {
+    "file": "09_unknown_vendor.pdf",
+    "kind": "edge",
+    "title": "Vendor not in the vendor master",
+    "story": "An invoice from a supplier that was never onboarded, quoting a PO number that does not exist. Routed to vendor onboarding, never paid automatically.",
+    "expected": "ON_HOLD",
+    "vendor": "Zenith Trading Corporation",
+    "total": 73396.0,
+    "scanned": false
+  }
+]

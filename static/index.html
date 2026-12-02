@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>AP Autopilot — Invoice to decision</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%234f46e5'/><path d='M9 17l4 4 10-10' stroke='white' stroke-width='3' fill='none' stroke-linecap='round' stroke-linejoin='round'/></svg>" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="logo">✓</div>
+      <div>
+        <div class="brand-name">AP Autopilot</div>
+        <div class="brand-sub">Invoice → decision</div>
+      </div>
+    </div>
+    <nav>
+      <a href="#/process" data-nav="process"><span class="ico">⇪</span>Process invoice</a>
+      <a href="#/dashboard" data-nav="dashboard"><span class="ico">▦</span>Dashboard</a>
+      <a href="#/review" data-nav="review"><span class="ico">⚑</span>Review queue <span class="badge" id="reviewBadge" hidden>0</span></a>
+      <a href="#/master" data-nav="master"><span class="ico">☰</span>POs &amp; vendors</a>
+    </nav>
+    <div class="side-foot">
+      <div class="side-label">Company</div>
+      <div class="side-val" id="buyerName">—</div>
+      <div class="side-label">Extraction engine</div>
+      <div class="side-val" id="engine">—</div>
+      <div class="side-label">Tolerances</div>
+      <div class="side-val" id="tolerances">—</div>
+      <button class="btn ghost small" id="resetBtn" title="Clear all runs and restore the seeded invoice history">Reset demo data</button>
+      <div class="confirm-reset" id="resetConfirm" hidden>
+        <span>Delete all runs?</span>
+        <button class="btn danger small" id="resetYes">Reset</button>
+        <button class="btn ghost small" id="resetNo">Cancel</button>
+      </div>
+    </div>
+  </aside>
+  <main id="view"></main>
+  <div id="toast" class="toast" hidden></div>
+  <script src="app.js"></script>
+</body>
+</html>

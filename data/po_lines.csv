@@ -1,0 +1,23 @@
+po_number,line_no,item_code,description,uom,qty_ordered,unit_price,qty_received
+PO-4480,1,AOS-1001,A4 Copier Paper 75 GSM (box of 5 reams),box,50,1250.00,50
+PO-4472,1,BIS-WS1,Solution design workshop,lot,1,150000.00,1
+PO-4472,2,BIS-IMP,Implementation consulting,hour,400,2500.00,400
+PO-4472,3,BIS-UAT,UAT support,hour,80,2000.00,80
+PO-4498,1,KEH-610,Exhaust Fan 12 inch Heavy Duty,nos,30,1640.00,30
+PO-4498,2,KEH-501,LED Panel Light 2x2 ft 36W,nos,20,1150.00,20
+PO-4501,1,AOS-1021,Ergonomic Mesh Office Chair,nos,20,6450.00,20
+PO-4501,2,AOS-1034,Height Adjustable Desk 120x60,nos,10,14200.00,10
+PO-4501,3,AOS-1102,Cable Management Tray,nos,20,850.00,20
+PO-4503,1,CPI-220,Corrugated Shipping Box 5-ply 18x12x12,nos,2000,42.00,2000
+PO-4503,2,CPI-310,Bubble Wrap Roll 1m x 100m,roll,40,1850.00,40
+PO-4503,3,CPI-415,BOPP Packing Tape 48mm (pack of 6),pack,150,390.00,150
+PO-4507,1,SST-014,Gel Pen Blue (box of 50),box,30,640.00,30
+PO-4507,2,SST-027,Spiral Notebook A5 200 pages,nos,200,85.00,200
+PO-4507,3,SST-033,Stapler Heavy Duty,nos,25,410.00,25
+PO-4509,1,GFS-HK,Housekeeping services - November 2026,month,1,84000.00,1
+PO-4509,2,GFS-PC,Pest control treatment - quarterly,visit,1,12500.00,1
+PO-4512,1,KEH-501,LED Panel Light 2x2 ft 36W,nos,80,1150.00,80
+PO-4512,2,KEH-522,MCB 32A Double Pole,nos,40,540.00,40
+PO-4512,3,KEH-540,FR Copper Wire 2.5 sq mm (90m coil),coil,12,2980.00,12
+PO-4515,1,AOS-1021,Ergonomic Mesh Office Chair,nos,100,6450.00,60
+PO-4515,2,AOS-1210,Whiteboard 4x3 ft Magnetic,nos,15,3200.00,15

@@ -1,0 +1,10 @@
+po_number,vendor_id,po_date,status,description,currency,po_value
+PO-4480,V001,2026-08-28,closed,Copier paper — Q3 replenishment,INR,62500.00
+PO-4472,V002,2026-08-20,open,ERP rollout — consulting (milestone billing),INR,1310000.00
+PO-4498,V005,2026-10-06,open,Warehouse ventilation,INR,72200.00
+PO-4501,V001,2026-10-14,open,New office floor — furniture,INR,288000.00
+PO-4503,V003,2026-10-16,open,Festive season packaging stock,INR,216500.00
+PO-4507,V007,2026-10-22,open,Monthly stationery,INR,46450.00
+PO-4509,V004,2026-11-01,open,Facility services — November,INR,96500.00
+PO-4512,V005,2026-11-03,open,Store electrical refit,INR,149360.00
+PO-4515,V001,2026-11-05,open,Training centre furniture,INR,693000.00
