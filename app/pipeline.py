@@ -76,12 +76,12 @@ def skip(run_id, seq, reason):
     db.x("UPDATE stages SET status='skipped', summary=?, finished_at=? WHERE run_id=? AND seq=?", (reason, now(), run_id, seq))
 
 
-def run_pipeline(run_id: str, path: Path):
+def run_pipeline(run_id: str, path: Path, corrected=None, original_id=None):
     with RUN_LOCK:
-        _run(run_id, path)
+        _run(run_id, path, corrected, original_id)
 
 
-def _run(run_id: str, path: Path):
+def _run(run_id: str, path: Path, corrected, original_id):
     master = db.MASTER
     t_start = time.perf_counter()
     db.x("UPDATE runs SET status='running' WHERE id=?", (run_id,))
@@ -98,9 +98,11 @@ def _run(run_id: str, path: Path):
 
         # 2 extract
         with Stage(run_id, 1, *STAGES[1]) as s:
-            ex = extract(path)
+            ex = corrected if corrected is not None else extract(path)
             summary = (f"{ex['provider']} ({ex['model']}) read {ex['pages']} page(s). "
                        f"Found {len(ex['lines'])} line item(s), total {rules.inr(ex['total'])}.")
+            if original_id:
+                summary = f"Used saved extraction from {original_id} with reviewer corrections."
             data = dict(ex, raw_text=ex["raw_text"][:6000])
             s.done("hold" if ex["reading_issues"] else "pass", summary, data)
         db.x("UPDATE runs SET extraction_method=? WHERE id=?", (f"pages | {ex['provider']} ({ex['model']})", run_id))
@@ -116,7 +118,7 @@ def _run(run_id: str, path: Path):
             extra = []
             if n["po_number"]:
                 extra.append(f"PO ref '{n['po_reference_raw']}' → {n['po_number']}")
-            if n["tax_inclusive"]:
+            if n["tax_inclusive"] and n["gst_rate"] is not None:
                 extra.append(f"tax-inclusive prices converted at {n['gst_rate']:g}%")
             extra.append(f"invoice no. normalised to {n['invoice_number_norm']}")
             s.done("pass" if n["vendor_id"] else "hold", vtxt + " " + "; ".join(extra) + ".", n)
@@ -141,7 +143,7 @@ def _run(run_id: str, path: Path):
 
         # 6 duplicates
         with Stage(run_id, 5, *STAGES[5]) as s:
-            f, dup = rules.duplicate_check(n, run_id)
+            f, dup = rules.duplicate_check(n, run_id, original_id)
             findings += f
             s.done(worst(f), _stage_summary(f), dict(findings=f, **dup))
         is_duplicate = any(x["rule"] == "DUP-EXACT" for x in f)
@@ -152,7 +154,7 @@ def _run(run_id: str, path: Path):
             skip(run_id, 6, "Skipped — confirmed duplicate. Matching it to the PO would double-count billed quantities.")
         else:
             with Stage(run_id, 6, *STAGES[6]) as s:
-                f, match = rules.po_match(n, master)
+                f, match = rules.po_match(n, master, exclude_run=original_id)
                 findings += f
                 s.done(worst(f), _stage_summary(f), dict(findings=f, **match))
 
@@ -165,22 +167,26 @@ def _run(run_id: str, path: Path):
         # Recheck the ledger under a SQLite write lock before recording a decision.
         with Stage(run_id, 8, *STAGES[8]) as stage:
             with db.write_transaction():
-                current, final_match, final_dec, duplicate, matching = decide_again(run_id, n, preliminary)
+                current, final_match, final_dec, duplicate, matching = decide_again(run_id, n, preliminary, exclude_run=original_id)
                 if (findings, match, dec) != (current, final_match, final_dec):
                     refresh_decision_stages(run_id, duplicate, matching, final_match, final_dec)
-                if final_dec["decision"] in ("APPROVED", "APPROVED_WITH_NOTES") and final_match["po_number"]:
+                if original_id:
+                    rec = "Preview complete. The outcome is available on this run."
+                elif final_dec["decision"] in ("APPROVED", "APPROVED_WITH_NOTES") and final_match["po_number"]:
                     record_billing(run_id, final_match)
                     rec = f"Posted to the AP ledger against {final_match['po_number']}; PO consumption updated."
                 else:
                     rec = f"Routed to {final_dec['queue']}. Next action: {final_dec['next_action']}"
                 result = dict(extracted={**ex, "raw_text": ex.get("raw_text", "")[:60000]}, normalised=n,
                               findings=current, match=final_match, decision=final_dec, llm_enabled=True)
+                if original_id:
+                    result["original_run_id"] = original_id
                 db.x("UPDATE runs SET status='completed', finished_at=?, decision=?, summary=?, next_action=?, queue=?, "
                      "po_number=?, po_inferred=?, duration_ms=?, result_json=?, review_status=? WHERE id=?",
                      (now(), final_dec["decision"], final_dec["summary"], final_dec["next_action"], final_dec["queue"],
                       final_match["po_number"], int(bool(final_match["inferred"])),
                       int((time.perf_counter() - t_start) * 1000), json.dumps(result),
-                      "pending" if final_dec["decision"] == "ON_HOLD" else None, run_id))
+                      "pending" if final_dec["decision"] == "ON_HOLD" and not original_id else None, run_id))
                 stage.done("pass", rec, dict(queue=final_dec["queue"], next_action=final_dec["next_action"]), pace=False)
     except ExtractionUnavailable as exc:
         db.x("UPDATE stages SET status='skipped', summary='Waiting for extraction retry' "
@@ -212,12 +218,12 @@ def record_billing(run_id: str, match: dict):
                  (run_id, match["po_number"], ln["match"]["line_no"], ln["qty"], ln["amount"]))
 
 
-def decide_again(run_id, n, preliminary, line_choices=None):
-    duplicate, details = rules.duplicate_check(n, run_id)
+def decide_again(run_id, n, preliminary, line_choices=None, exclude_run=None):
+    duplicate, details = rules.duplicate_check(n, run_id, exclude_run)
     matching = []
     match = dict(po_number=None, inferred=False, lines=[])
     if not any(f["rule"] == "DUP-EXACT" for f in duplicate):
-        matching, match = rules.po_match(n, db.MASTER, line_choices)
+        matching, match = rules.po_match(n, db.MASTER, line_choices, exclude_run=exclude_run)
     findings = preliminary + duplicate + matching
     return findings, match, rules.decide(findings, n, match), dict(findings=duplicate, **details), matching
 
@@ -262,6 +268,26 @@ def has_extracted_value(fields, path):
     return value is not None and value != "" and value != []
 
 
+def correct_extraction(ex, corrections, verified_fields=None):
+    if "fields" not in ex:
+        raise ValueError("Rerun this older invoice to correct its extraction.")
+    fields = dict(ex["fields"])
+    changes = corrections or {}
+    if changes.keys() - (fields.keys() - {"evidence"}):
+        raise ValueError("Unknown correction field.")
+    fields.update(changes)
+    confirmed_fields = set(verified_fields or [])
+    unresolved = ex.get("reading_issues", [])
+    if confirmed_fields - set(unresolved) or any(
+        not has_extracted_value(fields, key) for key in confirmed_fields
+    ):
+        raise ValueError("Confirm only flagged fields with a readable value, or enter a correction.")
+    verified = sorted(set(ex.get("reviewed_fields", [])) | confirmed_fields | (changes.keys() - {"unreadable"}))
+    read = invoice_fields(fields, ex["pages"], verified, page_text=ex.get("raw_text", ""))
+    ex = {**ex, **read, "reviewed_fields": verified}
+    return ex
+
+
 def review(run_id: str, action: str, note: str, po_number=None, corrections=None, line_choices=None, verified_fields=None) -> dict:
     """Evaluate the held invoice again against the latest ledger and record the review."""
     with db.write_transaction():
@@ -269,7 +295,7 @@ def review(run_id: str, action: str, note: str, po_number=None, corrections=None
         if not run:
             raise KeyError(run_id)
         run = run[0]
-        if run["decision"] != "ON_HOLD" or run["review_status"] not in ("pending", None):
+        if run["source"] == "preview" or run["decision"] != "ON_HOLD" or run["review_status"] not in ("pending", None):
             raise ValueError("Only pending held invoices can be reviewed.")
         result = json.loads(run["result_json"])
         audit = result.setdefault("reviews", [])
@@ -279,22 +305,8 @@ def review(run_id: str, action: str, note: str, po_number=None, corrections=None
             original = result["extracted"]
             ex = result.get("reviewed_extraction", original)
             if corrections or verified_fields:
-                if "fields" not in ex:
-                    raise ValueError("Rerun this older invoice to correct its extraction.")
-                fields = dict(ex["fields"])
-                changes = corrections or {}
-                if changes.keys() - (fields.keys() - {"evidence"}):
-                    raise ValueError("Unknown correction field.")
-                fields.update(changes)
+                ex = correct_extraction(ex, corrections, verified_fields)
                 confirmed_fields = set(verified_fields or [])
-                unresolved = ex.get("reading_issues", [])
-                if confirmed_fields - set(unresolved) or any(
-                    not has_extracted_value(fields, key) for key in confirmed_fields
-                ):
-                    raise ValueError("Confirm only flagged fields with a readable value, or enter a correction.")
-                verified = sorted(set(ex.get("reviewed_fields", [])) | confirmed_fields | (changes.keys() - {"unreadable"}))
-                read = invoice_fields(fields, ex["pages"], verified, page_text=ex.get("raw_text", ""))
-                ex = {**ex, **read, "reviewed_fields": verified}
                 result["reviewed_extraction"] = ex
                 if corrections:
                     entry["corrections"] = corrections

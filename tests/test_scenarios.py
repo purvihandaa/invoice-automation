@@ -199,9 +199,34 @@ def test_choose_ambiguous_line():
         assert [event["confirmed_lines"]["0"] for event in result["reviews"]] == [99, lines[po][0]["line_no"]]
 
 
+def test_corrected_rerun():
+    client.post("/api/admin/reset")
+    original = run(SAMPLE_SPECS[0]["file"])
+    assert original["decision"] == "APPROVED"
+    rid = original["id"]
+    before = pipeline.db.q("SELECT * FROM billed_lines")
+    with patch.object(pipeline, "extract", side_effect=AssertionError("Reuse the corrected extraction")):
+        response = client.post(f"/api/runs/{rid}/rerun", json={"corrections": {"invoice_number": "PREVIEW-123"}})
+        assert response.status_code == 200, response.text
+        preview = wait(response.json()["id"])
+        assert preview["decision"] == "APPROVED", preview["summary"]
+        assert preview["invoice_number"] == "PREVIEW-123"
+        assert preview["result"]["original_run_id"] == rid
+        response = client.post(f"/api/runs/{preview['id']}/rerun", json={"corrections": {"total": 100}})
+        assert response.status_code == 200, response.text
+        held = wait(response.json()["id"])
+        assert held["decision"] == "ON_HOLD"
+        assert held["review_status"] is None
+        assert held["result"]["original_run_id"] == rid
+    assert pipeline.db.q("SELECT * FROM billed_lines") == before
+    assert client.get(f"/api/runs/{rid}").json()["invoice_number"] == original["invoice_number"]
+    assert run(SAMPLE_SPECS[0]["file"])["decision"] == "REJECTED"
+
+
 if __name__ == "__main__":
     test_all()
     test_retry_and_correct()
     test_simultaneous_duplicate()
     test_choose_ambiguous_line()
+    test_corrected_rerun()
     print("ALL SCENARIOS PASS")

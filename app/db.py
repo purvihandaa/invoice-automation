@@ -137,13 +137,14 @@ class Master:
 MASTER = Master()
 
 
-def billed_by_line(po_number: str) -> dict[int, dict]:
+def billed_by_line(po_number: str, exclude_run: str | None = None) -> dict[int, dict]:
     rows = q("SELECT po_line_no, SUM(qty) qty, SUM(amount) amount, COUNT(DISTINCT ref) n FROM billed_lines "
-             "WHERE po_number=? GROUP BY po_line_no", (po_number,))
+             "WHERE po_number=? AND NOT (source='run' AND ref=?) GROUP BY po_line_no", (po_number, exclude_run or ""))
     return {r["po_line_no"]: r for r in rows}
 
 
-def billed_total(po_number: str) -> tuple[float, int]:
-    r = q("SELECT COALESCE(SUM(amount),0) amt, COUNT(DISTINCT source||ref) n FROM billed_lines WHERE po_number=?",
-          (po_number,))[0]
+def billed_total(po_number: str, exclude_run: str | None = None) -> tuple[float, int]:
+    r = q("SELECT COALESCE(SUM(amount),0) amt, COUNT(DISTINCT source||ref) n FROM billed_lines "
+          "WHERE po_number=? AND NOT (source='run' AND ref=?)",
+          (po_number, exclude_run or ""))[0]
     return float(r["amt"]), int(r["n"])

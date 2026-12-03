@@ -230,7 +230,7 @@ def vendor_checks(n: dict, master) -> list[dict]:
 # ---------------------------------------------------------------- duplicates
 
 
-def duplicate_check(n: dict, run_id: str) -> tuple[list[dict], dict]:
+def duplicate_check(n: dict, run_id: str, exclude_run: str | None = None) -> tuple[list[dict], dict]:
     out, hits = [], []
     num = n["invoice_number_norm"]
     vid = n["vendor_id"]
@@ -239,17 +239,17 @@ def duplicate_check(n: dict, run_id: str) -> tuple[list[dict], dict]:
         prior += [dict(r, where="paid history", ref=r["invoice_number"])
                   for r in db.q("SELECT * FROM history WHERE vendor_id=?", (vid,))]
         prior += [dict(r, where="earlier run", ref=r["id"], status=r["decision"])
-                  for r in db.q("SELECT * FROM runs WHERE vendor_id=? AND id<>? AND status='completed' "
-                                "AND decision<>'REJECTED' AND COALESCE(review_status,'')<>'rejected'", (vid, run_id))]
+                  for r in db.q("SELECT * FROM runs WHERE vendor_id=? AND id<>? AND id<>? AND source<>'preview' AND status='completed' "
+                                "AND decision<>'REJECTED' AND COALESCE(review_status,'')<>'rejected'", (vid, run_id, exclude_run or ""))]
     else:
         prior += [dict(r, where="earlier run", ref=r["id"], status=r["decision"])
-                  for r in db.q("SELECT * FROM runs WHERE vendor_id IS NULL AND vendor_name=? AND id<>? AND "
-                                "status='completed' AND decision<>'REJECTED'", (n["vendor_name"], run_id))]
+                  for r in db.q("SELECT * FROM runs WHERE vendor_id IS NULL AND vendor_name=? AND id<>? AND id<>? AND source<>'preview' AND "
+                                "status='completed' AND decision<>'REJECTED'", (n["vendor_name"], run_id, exclude_run or ""))]
 
     same_file = db.q(
         "SELECT p.id FROM runs p JOIN runs r ON p.file_sha256=r.file_sha256 "
-        "WHERE r.id=? AND p.id<>r.id AND p.status='completed' AND p.decision<>'REJECTED' "
-        "AND COALESCE(p.review_status,'')<>'rejected' ORDER BY p.created_at LIMIT 1", (run_id,))
+        "WHERE r.id=? AND p.id<>r.id AND p.id<>? AND p.source<>'preview' AND p.status='completed' AND p.decision<>'REJECTED' "
+        "AND COALESCE(p.review_status,'')<>'rejected' ORDER BY p.created_at LIMIT 1", (run_id, exclude_run or ""))
     if same_file:
         ref = same_file[0]["id"]
         return [F("DUP-EXACT", "Duplicate invoice file", "reject",
@@ -349,9 +349,9 @@ def assign_lines(inv_lines, po_lines, threshold=0.6, confirmed=None):
     return out
 
 
-def score_po(n, po, master):
+def score_po(n, po, master, exclude_run=None):
     pls = master.po_lines[po["po_number"]]
-    billed = db.billed_by_line(po["po_number"])
+    billed = db.billed_by_line(po["po_number"], exclude_run)
     asg = assign_lines(n["lines"], pls)
     if not n["lines"]:
         return 0.0, asg
@@ -366,7 +366,8 @@ def score_po(n, po, master):
     return round(coverage * avg * (0.7 + 0.3 * qty_fit), 3), asg
 
 
-def po_match(n: dict, master, line_choices: dict[int, int] | None = None) -> tuple[list[dict], dict]:
+def po_match(n: dict, master, line_choices: dict[int, int] | None = None, *,
+             exclude_run: str | None = None) -> tuple[list[dict], dict]:
     out = []
     data = dict(po_number=None, inferred=False, candidates=[], lines=[], po_value=None, billed_before=None,
                 billed_after=None, invoices_before=None)
@@ -381,7 +382,7 @@ def po_match(n: dict, master, line_choices: dict[int, int] | None = None) -> tup
     if po is None and n["vendor_id"] and not ref:
         cands = []
         for p in master.open_pos_for(n["vendor_id"]):
-            sc, _ = score_po(n, p, master)
+            sc, _ = score_po(n, p, master, exclude_run)
             cands.append(dict(po_number=p["po_number"], score=sc, description=p["description"]))
         cands.sort(key=lambda c: -c["score"])
         data["candidates"] = cands
@@ -413,7 +414,7 @@ def po_match(n: dict, master, line_choices: dict[int, int] | None = None) -> tup
         out.append(F("PO-STATUS", "PO open", "hold", f"{po['po_number']} is {po['status']}.", "po"))
 
     pls = master.po_lines[po["po_number"]]
-    billed = db.billed_by_line(po["po_number"])
+    billed = db.billed_by_line(po["po_number"], exclude_run)
     confirmed = {}
     for i, line_no in (line_choices or {}).items():
         if not 0 <= i < len(n["lines"]):
@@ -510,7 +511,7 @@ def po_match(n: dict, master, line_choices: dict[int, int] | None = None) -> tup
         out.append(F("PO-QTY", "Quantities (3-way match)", "pass",
                      "Billed quantities are within ordered and received (goods receipt) quantities."))
 
-    before, n_before = db.billed_total(po["po_number"])
+    before, n_before = db.billed_total(po["po_number"], exclude_run)
     after = round(before + (n["subtotal"] or 0), 2)
     pct = after / po["po_value"] if po["po_value"] else 0
     data.update(billed_before=before, billed_after=after, invoices_before=n_before, consumed_pct=round(pct * 100, 1))

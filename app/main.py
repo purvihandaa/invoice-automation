@@ -31,12 +31,12 @@ def new_run_id() -> str:
     return datetime.now(timezone.utc).strftime("R%y%m%d-%H%M%S-") + uuid.uuid4().hex[:4].upper()
 
 
-def start(path_src: Path, filename: str, source: str) -> str:
+def start(path_src: Path, filename: str, source: str, corrected=None, original_id=None) -> str:
     rid = new_run_id()
     dst = db.UPLOADS / f"{rid}.pdf"
     shutil.copyfile(path_src, dst)
     pipeline.create_run(rid, filename, dst, source)
-    threading.Thread(target=pipeline.run_pipeline, args=(rid, dst), daemon=True).start()
+    threading.Thread(target=pipeline.run_pipeline, args=(rid, dst, corrected, original_id), daemon=True).start()
     return rid
 
 
@@ -193,6 +193,31 @@ def retry_run(rid: str):
     return {"id": rid}
 
 
+class Rerun(BaseModel):
+    corrections: dict
+    verified_fields: list[str] | None = None
+
+
+@app.post("/api/runs/{rid}/rerun")
+def rerun(rid: str, body: Rerun):
+    run = run_detail(rid)
+    result = run.get("result") or {}
+    extraction = result.get("reviewed_extraction") or result.get("extracted")
+    if run["status"] != "completed" or not extraction or "fields" not in extraction:
+        raise HTTPException(409, "A completed extraction is required.")
+    if not body.corrections and not body.verified_fields:
+        raise HTTPException(400, "Make a correction or verify a flagged field before rerunning.")
+    try:
+        corrected = pipeline.correct_extraction(extraction, body.corrections, body.verified_fields)
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(422, str(exc))
+    original_id = result.get("original_run_id", rid)
+    path = db.UPLOADS / f"{rid}.pdf"
+    if not path.is_file():
+        raise HTTPException(404, "Invoice PDF is unavailable.")
+    return {"id": start(path, run["filename"], "preview", corrected, original_id)}
+
+
 class Review(BaseModel):
     action: str
     note: str = ""
@@ -224,7 +249,7 @@ def effective(r):
 
 @app.get("/api/stats")
 def stats():
-    runs = db.q("SELECT decision, review_status, total, duration_ms, status, created_at FROM runs WHERE status IN ('completed','failed')")
+    runs = db.q("SELECT decision, review_status, total, duration_ms, status, created_at FROM runs WHERE source<>'preview' AND status IN ('completed','failed')")
     done = [r for r in runs if r["status"] == "completed"]
     by = {}
     for r in done:
@@ -236,7 +261,7 @@ def stats():
     blocked_value = sum(r["total"] or 0 for r in done if effective(r) == "REJECTED")
     durs = [r["duration_ms"] for r in done if r["duration_ms"]]
     reasons: dict[str, dict] = {}
-    for row in db.q("SELECT result_json FROM runs WHERE status='completed' AND decision IN ('ON_HOLD','REJECTED')"):
+    for row in db.q("SELECT result_json FROM runs WHERE source<>'preview' AND status='completed' AND decision IN ('ON_HOLD','REJECTED')"):
         result = json.loads(row["result_json"] or "null") or {}
         seen = set()
         for f in result.get("findings") or []:

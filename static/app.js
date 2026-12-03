@@ -329,11 +329,21 @@ function verdictHTML(run) {
     ? `<div class="reviewed">${run.review_status === "approved" ? "Approved" : "Rejected"} by reviewer, ${fmtTime(run.reviewed_at)}${run.review_note ? `: “${esc(run.review_note)}”` : ""}</div>` : "";
   const retry = d === "RETRY" ? `<div style="margin-top:12px"><button class="btn small primary" id="retryBtn">Retry extraction</button></div>` : "";
 
+  const extraction = run.result?.reviewed_extraction || run.result?.extracted;
+  const pendingReview = d === "ON_HOLD" && run.review_status === "pending";
+  const preview = run.source === "preview";
+  const edit = run.status === "completed" && extraction?.fields && !pendingReview
+    ? `<div class="review"><details><summary>Edit values and rerun</summary>
+      <p>Runs the checks in a preview using your corrections.</p>
+      ${correctionFields(extraction.fields)}
+      <button class="btn primary" id="rerunBtn">Rerun checks</button>
+      </details></div>` : "";
   return `<div class="verdict d-${shown}">
-      <h2>${esc(title)}</h2>
+      <h2>${esc(preview ? `Preview · ${shown.replaceAll("_", " ").toLowerCase()}` : title)}</h2>
+      ${preview ? `<p>Preview only. <a href="#/run/${encodeURIComponent(run.result?.original_run_id || "")}">Open original run</a></p>` : ""}
       <div class="sum">${esc(sum)}</div>
-      ${reasons}${route}${reviewed}${retry}
-    </div>${d === "ON_HOLD" && run.review_status === "pending" ? reviewHTML(run) : ""}`;
+      ${reasons}${preview ? "" : route}${reviewed}${retry}
+    </div>${pendingReview ? reviewHTML(run) : edit}`;
 }
 
 function reviewHTML(run) {
@@ -369,8 +379,25 @@ function reviewHTML(run) {
       </div>
       ${fields ? `<details><summary>Correct the extracted values</summary>
         <p class="muted" style="font-size:12.5px;margin-top:8px">Type each value as printed on the invoice on the left.</p>
-        ${correctionFields(fields)}</details>` : ""}
+        ${correctionFields(fields)}
+        <button class="btn primary" id="rerunBtn">Rerun as preview</button></details>` : ""}
     </div>`;
+}
+
+function readCorrections(host, original) {
+  const corrections = {};
+  for (const input of $$("[data-correction]", host)) {
+    const key = input.dataset.correction;
+    const raw = input.value.trim();
+    let value = raw || null;
+    if (key === "lines" || key === "taxes") {
+      try { value = JSON.parse(raw); } catch (_) { throw new Error(`${key === "lines" ? "Invoice lines" : "Taxes"} isn't valid JSON`); }
+    }
+    else if (raw && REVIEW_AMOUNTS.has(key)) value = Number(raw);
+    else if (raw && key === "tax_inclusive") value = raw === "true";
+    if (JSON.stringify(value) !== JSON.stringify(original[key])) corrections[key] = value;
+  }
+  return corrections;
 }
 
 function wireReview(host, run) {
@@ -378,22 +405,12 @@ function wireReview(host, run) {
     const note = ($("#reviewNote", host)?.value || "").trim();
     if (action === "approve" && note.length < 3) { toast("Add a short note saying what you checked", true); $("#reviewNote", host)?.focus(); return; }
     try {
-      const corrections = {};
+      let corrections = {};
       const lineChoices = {};
       let po = $("#reviewPO", host)?.value || null;
       if (action === "approve") {
         const original = (run.result.reviewed_extraction || run.result.extracted).fields;
-        for (const input of $$("[data-correction]", host)) {
-          const key = input.dataset.correction;
-          const raw = input.value.trim();
-          let value = raw || null;
-          if (key === "lines" || key === "taxes") {
-            try { value = JSON.parse(raw); } catch (_) { toast(`${key === "lines" ? "Invoice lines" : "Taxes"} isn't valid JSON`, true); return; }
-          }
-          else if (raw && REVIEW_AMOUNTS.has(key)) value = Number(raw);
-          else if (raw && key === "tax_inclusive") value = raw === "true";
-          if (JSON.stringify(value) !== JSON.stringify(original[key])) corrections[key] = value;
-        }
+        corrections = readCorrections(host, original);
         if ((corrections.po_reference ?? original?.po_reference)) po = null;
         if (!("lines" in corrections || "po_reference" in corrections)) {
           for (const select of $$("[data-review-line]", host)) {
@@ -413,6 +430,23 @@ function wireReview(host, run) {
       updateRun(host, fresh);
       refreshBadge();
     } catch (e) { toast(e.message, true); }
+  };
+  const rerun = $("#rerunBtn", host);
+  if (rerun) rerun.onclick = async () => {
+    rerun.disabled = true;
+    try {
+      const original = (run.result.reviewed_extraction || run.result.extracted).fields;
+      const corrections = readCorrections(host, original);
+      const verifiedFields = $$("[data-verified-field]:checked", host).map((input) => input.value);
+      const { id } = await api(`/api/runs/${run.id}/rerun`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ corrections, verified_fields: verifiedFields })
+      });
+      location.hash = `#/run/${id}`;
+    } catch (e) {
+      toast(e.message, true);
+      rerun.disabled = false;
+    }
   };
   const a = $("#approveBtn", host), r = $("#rejectBtn", host);
   if (a) a.onclick = () => go("approve");
@@ -676,7 +710,7 @@ async function paintDashboard() {
     <div class="tbl-wrap"><table>
       <tr><th>Received</th><th>Invoice</th><th class="num">Amount</th><th>PO</th><th>Outcome</th><th>Goes to</th><th class="num">Time</th></tr>
       ${filtered.map((r) => `<tr class="click" data-id="${esc(r.id)}" tabindex="0">
-        <td style="white-space:nowrap">${fmtTime(r.created_at)}<span class="sub-line">${esc(r.source === "upload" ? "Uploaded" : "Prepared sample")}</span></td>
+        <td style="white-space:nowrap">${fmtTime(r.created_at)}<span class="sub-line">${esc(r.source === "preview" ? "Rerun preview" : r.source === "upload" ? "Uploaded" : "Prepared sample")}</span></td>
         <td><b>${esc(r.vendor_name || "Unknown vendor")}</b><span class="sub-line">${esc(r.invoice_number || r.filename)}</span></td>
         <td class="num">${inr(r.total)}</td>
         <td style="white-space:nowrap"><span class="mono">${esc(r.po_number || "—")}</span>${r.po_inferred ? '<span class="sub-line">inferred</span>' : ""}</td>
