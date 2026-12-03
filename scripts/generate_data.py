@@ -59,7 +59,15 @@ VENDORS = [
 V = {v["vendor_id"]: v for v in VENDORS}
 
 # po_number, vendor, date, status, description, lines: (item_code, desc, uom, qty_ordered, unit_price, qty_received)
+UPLOAD_DEMO_PO = (
+    "PO-4599", "V001", "2026-11-15", "open", "Demo upload - office accessories", [
+        ("AOS-2100", "Aluminium Laptop Stand", "nos", 8, 1250.00, 8),
+        ("AOS-2110", "USB-C Docking Station", "nos", 4, 3800.00, 4),
+    ],
+)
+
 POS = [
+    UPLOAD_DEMO_PO,
     ("PO-4480", "V001", "2026-08-28", "closed", "Copier paper — Q3 replenishment",
      [("AOS-1001", "A4 Copier Paper 75 GSM (box of 5 reams)", "box", 50, 1250.00, 50)]),
     ("PO-4472", "V002", "2026-08-20", "open", "ERP rollout — consulting (milestone billing)",
@@ -343,6 +351,9 @@ def render_pdf(path: Path, inv: dict):
     c = canvas.Canvas(str(path), pagesize=A4)
     c.setTitle(f"Invoice {inv['invoice_no']}")
     LAYOUTS[inv["layout"]](c, inv, vendor, t)
+    if inv.get("demo_upload"):
+        c.setFont("Helvetica-Bold", 9)
+        c.drawCentredString(A4[0] / 2, 28, "Fictional invoice for demonstration")
     c.showPage()
     c.save()
     return t
@@ -437,6 +448,15 @@ SAMPLE_SPECS = [
 ]
 
 
+def render_upload_demo():
+    po, vendor, _, _, _, lines = UPLOAD_DEMO_PO
+    return render_pdf(SAMPLES / "Demo-Upload-Invoice.pdf", dict(
+        layout="modern", vendor=V[vendor], invoice_no="AOS-DEMO-4599", date="26/11/2026",
+        po_ref=po, lines=[L(code, desc, qty, rate) for code, desc, _, qty, rate, _ in lines],
+        demo_upload=True,
+    ))
+
+
 def main():
     with open(DATA / "vendors.csv", "w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=list(VENDORS[0].keys()))
@@ -471,6 +491,7 @@ def main():
     with open(DATA / "buyer.json", "w") as f:
         json.dump(BUYER, f, indent=2)
 
+    render_upload_demo()
     manifest = []
     for spec in SAMPLE_SPECS:
         inv = json.loads(json.dumps(spec["inv"]))  # deep copy

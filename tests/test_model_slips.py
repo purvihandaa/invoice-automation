@@ -126,6 +126,32 @@ def main():
     assert r["decision"] == "ON_HOLD", (r["decision"], r["summary"])
     assert any(f["rule"] == "READ-EVIDENCE" for f in r["result"]["findings"])
     print("PASS uncited rows on image-only pages still held")
+    client.post("/api/admin/reset")
+
+    scanned = "03_sunrise_scanned_happy_path.pdf"
+    ocr_text = "SST-033 _ Stapler Heavy Duty 25 410.00 10,250.00\nIFSC: BARBOKAROLB"
+
+    def scanned_slips(resp):
+        return dict(resp, bank_ifsc="BARBOKAROLB",
+                    unreadable=["lines.2.description partial trailing text after item name"])
+
+    with patch.object(extract, "scan_hint", return_value=ocr_text):
+        r = run(scanned, scanned_slips)
+        assert r["decision"] == "APPROVED", r["summary"]
+        extracted = r["result"]["extracted"]
+        assert extracted["fields"]["bank_ifsc"] == "BARBOKAROLB"
+        assert extracted["bank"]["ifsc"] == "BARB0KAROLB"
+        client.post("/api/admin/reset")
+        r = run(scanned, lambda resp: dict(scanned_slips(resp), bank_ifsc="BARBOKAROLC"))
+        assert r["decision"] == "ON_HOLD"
+        assert any(f["rule"] == "BANK" and f["status"] == "hold" for f in r["result"]["findings"])
+        client.post("/api/admin/reset")
+
+    with patch.object(extract, "scan_hint", return_value=ocr_text.replace("Duty 25", "Duty Large 25")):
+        r = run(scanned, scanned_slips)
+        assert r["decision"] == "ON_HOLD"
+        assert any(f["rule"] == "READ-EVIDENCE" for f in r["result"]["findings"])
+    print("PASS scanned IFSC typo and description uncertainty, with real mismatches still held")
     print("MODEL-SLIP TESTS PASS")
 
 

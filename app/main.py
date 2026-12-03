@@ -99,7 +99,17 @@ LIST_COLS = ("id, created_at, finished_at, filename, source, status, decision, s
 
 @app.get("/api/runs")
 def list_runs(limit: int = 200):
-    return db.q(f"SELECT {LIST_COLS} FROM runs ORDER BY created_at DESC LIMIT ?", (limit,))
+    runs = db.q(f"SELECT {LIST_COLS} FROM runs ORDER BY created_at DESC LIMIT ?", (limit,))
+    if runs:
+        # per-stage status strip for the dashboard (one small query, no result JSON)
+        marks = {}
+        ids = [r["id"] for r in runs]
+        rows = db.q(f"SELECT run_id, key, status FROM stages WHERE run_id IN ({','.join('?' * len(ids))}) ORDER BY run_id, seq", ids)
+        for s in rows:
+            marks.setdefault(s["run_id"], []).append({"key": s["key"], "status": s["status"]})
+        for r in runs:
+            r["stage_marks"] = marks.get(r["id"], [])
+    return runs
 
 
 def run_detail(rid: str):

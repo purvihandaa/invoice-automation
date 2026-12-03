@@ -9,6 +9,7 @@ import os
 import re
 import subprocess
 import tempfile
+from decimal import Decimal
 from pathlib import Path
 
 import pdfplumber
@@ -614,6 +615,24 @@ def invoice_fields(d: dict, pages: int, verified: list[str] | None = None, page_
     evidenced |= grounded
     verified = set(verified or [])
     issues = {field for field in d["unreadable"] if field not in verified and field.split(".")[0] not in verified}
+    # A complete description followed immediately by its three numeric cells can
+    # resolve a model's uncertainty about extra text at the end of that description.
+    for issue in tuple(issues):
+        flagged = re.match(r"^lines\.(\d+)\.description(?:\s|$)", issue)
+        if not flagged or int(flagged[1]) >= len(d["lines"]):
+            continue
+        row = d["lines"][int(flagged[1])]
+        description = row["description"]
+        if not description or any(row[key] is None for key in ("qty", "unit_price", "amount")):
+            continue
+        cells = [r"\s+".join(re.escape(word) for word in description.lower().split())]
+        for key in ("qty", "unit_price", "amount"):
+            fixed = format(Decimal(str(row[key])).normalize(), "f")
+            cells.append(re.escape(fixed) + (r"0*" if "." in fixed else r"(?:\.0+)?"))
+        pattern = r"(?<!\w)" + r"\s+".join(cells) + r"(?![\d.])"
+        if any(re.search(pattern, line.replace(",", "")) for line in hay[0].splitlines()):
+            issues.remove(issue)
+
     required_evidence = ("vendor_name", "vendor_gstin", "buyer_gstin", "invoice_number",
                          "invoice_date", "po_reference", "subtotal", "total", "balance_due",
                          "bank_account_no", "bank_ifsc")
@@ -642,15 +661,21 @@ def invoice_fields(d: dict, pages: int, verified: list[str] | None = None, page_
     lines = [dict(item_code=l.get("item_code"), unit=l.get("unit"), description=l["description"], qty=float(l["qty"]),
                   unit_price=float(l["unit_price"]), amount=float(l["amount"])) for l in d["lines"]
              if all(l[k] is not None for k in ("description", "qty", "unit_price", "amount"))]
+    printed_ifsc = d.get("bank_ifsc")
+    ifsc = printed_ifsc.strip().upper() if printed_ifsc else None
+    notes = []
+    if ifsc and re.fullmatch(r"[A-Z]{4}O[A-Z0-9]{6}", ifsc):
+        ifsc = ifsc[:4] + "0" + ifsc[5:]
+        notes.append(f"IFSC character 5 normalized from O to 0 ({printed_ifsc} → {ifsc}).")
     return dict(
         vendor_name=d.get("vendor_name"), gstins=gstins, invoice_number=d.get("invoice_number"),
         invoice_date=d.get("invoice_date"), po_reference=d.get("po_reference"), currency=d.get("currency") or "INR", lines=lines,
         subtotal=d.get("subtotal"), taxes=taxes, tax_total=round(sum(t["amount"] for t in taxes), 2) if taxes else None,
         total=d.get("total"), tax_inclusive=bool(d.get("tax_inclusive")),
         bank=dict(account_no=re.sub(r"\D", "", d.get("bank_account_no") or "") or None,
-                  ifsc=d.get("bank_ifsc"), bank_name=d.get("bank_name")),
+                  ifsc=ifsc, bank_name=d.get("bank_name")),
         balance_due=d.get("balance_due"), evidence=d["evidence"], fields=d,
-        reading_issues=sorted(issues), confidence={}, notes=[], text_grounded=sorted(grounded),
+        reading_issues=sorted(issues), confidence={}, notes=notes, text_grounded=sorted(grounded),
     )
 
 

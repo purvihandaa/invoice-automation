@@ -9,7 +9,7 @@ const inrShort = (v) => {
   v = Number(v || 0);
   if (v >= 1e7) return "₹" + (v / 1e7).toFixed(2) + " Cr";
   if (v >= 1e5) return "₹" + (v / 1e5).toFixed(2) + " L";
-  return inrFmt.format(v);
+  return "₹" + Math.round(v).toLocaleString("en-IN");
 };
 const fmtTime = (iso) => (iso ? new Date(iso).toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) : "—");
 const qtyFmt = (q) => (q === null || q === undefined ? "—" : Number(q).toLocaleString("en-IN"));
@@ -111,29 +111,31 @@ async function renderProcess(runId) {
 function paintLauncher(collapsed) {
   const wrap = $("#launcherWrap");
   if (collapsed) {
-    wrap.innerHTML = `<div class="launcher-bar"><button class="btn" id="showLauncher">Run another invoice</button>
-      <span class="muted">Pick a prepared invoice or upload your own.</span></div>`;
+    wrap.innerHTML = `<div class="launcher-bar"><button class="btn primary" id="showLauncher"><svg viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></svg>Run another invoice</button>
+      <span class="muted">Pick a prepared invoice or upload your own.</span><a class="btn ghost small" style="margin-left:auto" href="#/dashboard">All runs</a></div>`;
     $("#showLauncher").onclick = () => { PROC.showLauncher = true; paintLauncher(false); };
     return;
   }
   const group = (kind, title, note) => {
     const items = SAMPLES.filter((s) => s.kind === kind);
-    return `<div class="scen-group"><h2>${title}<span>${note}</span></h2><div class="scen-list">${items.map((s) => `
-      <div class="scen ${PROC.activeSample === s.file ? "active" : ""}">
+    return `<div class="scen-group ${kind}"><h2>${title}<span>${note}</span></h2><div class="scen-list">${items.map((s) => `
+      <div class="scen x-${esc(s.expected)} ${PROC.activeSample === s.file ? "active" : ""}">
+        <div class="top"><span class="num-id">#${esc(s.file.slice(0, 2))}</span>${decisionChip({ decision: s.expected, status: "completed" })}</div>
         <div class="t">${esc(s.title)}</div>
-        <div class="go"><a class="icon-link" href="/api/samples/${encodeURIComponent(s.file)}/file" target="_blank" rel="noopener" title="Open the PDF">PDF</a>
-          <button class="btn small primary" data-run="${esc(s.file)}">Run</button></div>
-        <div class="m">${esc(s.vendor)}, ${inr(s.total)} ${s.scanned ? '<span class="tag">Scanned</span>' : ""}</div>
-        <details><summary>Expected: ${decisionChip({ decision: s.expected, status: "completed" })}</summary><div class="story">${esc(s.story)}</div></details>
+        <div class="m">${esc(s.vendor)} · <b style="color:var(--ink2)">${inr(s.total)}</b> ${s.scanned ? '<span class="tag">Scanned</span>' : ""}</div>
+        <details><summary>What this tests</summary><div class="story">${esc(s.story)}</div></details>
+        <div class="go"><button class="btn small primary" data-run="${esc(s.file)}"><svg viewBox="0 0 16 16"><path d="M5 3.5v9l7-4.5z" fill="currentColor" stroke="none"/></svg>Run</button>
+          <a class="icon-link" href="/api/samples/${encodeURIComponent(s.file)}/file" target="_blank" rel="noopener" title="Open the PDF">View PDF</a></div>
       </div>`).join("")}</div></div>`;
   };
   wrap.innerHTML = `<div class="launcher">
       <div class="drop" id="drop" tabindex="0" role="button" aria-label="Upload an invoice PDF">
-        <svg viewBox="0 0 24 24"><path d="M12 15V4M7.5 8.5 12 4l4.5 4.5M5 14v5h14v-5" /></svg>
-        <b>Drop an invoice PDF</b><span class="muted">or click to choose a file. Up to 20 pages, 15 MB.</span>
+        <span class="drop-icon"><svg viewBox="0 0 24 24"><path d="M12 15V4M7.5 8.5 12 4l4.5 4.5M5 14v5h14v-5" /></svg></span>
+        <div><b>Drop a vendor invoice PDF here</b><span class="muted">Text or scanned, up to 20 pages and 15 MB. Or run one of the prepared invoices below.</span></div>
+        <span class="btn">Choose file</span>
         <input type="file" id="file" accept="application/pdf,.pdf" hidden />
       </div>
-      <div class="scenarios">${group("happy", "Happy path", "should pay")}${group("edge", "Edge cases", "should stop or flag")}</div>
+      <div class="scenarios">${group("happy", "Happy path", "should be paid")}${group("edge", "Edge cases", "should be stopped or flagged")}</div>
     </div>`;
   const drop = $("#drop"), file = $("#file");
   drop.onclick = () => file.click();
@@ -145,10 +147,24 @@ function paintLauncher(collapsed) {
   $$("[data-run]", wrap).forEach((b) => (b.onclick = () => runSample(b.dataset.run, b)));
 }
 
+const HOW = {
+  ingest: "PDF accepted and stored",
+  extract: "Vision model reads every page, cites values",
+  normalise: "Dates, numbers, vendor resolved",
+  validate: "Arithmetic, GST, required fields",
+  vendor: "Vendor status, GSTIN, bank account",
+  duplicate: "Same invoice seen before?",
+  match: "3-way match: PO, receipt, billed so far",
+  decide: "Fixed policy turns findings into a decision",
+  record: "Routed to a queue with a next step",
+};
 function idleWorkspace() {
-  const steps = (CONFIG?.stages || []).map((s) => `<div class="rail-step"><i></i><span>${esc(SHORT[s.key] || s.title)}</span></div>`).join("");
-  return `<div class="ws"><div class="rail" aria-hidden="true">${steps}</div>
-    <div class="empty"><h2>No invoice running</h2><p>Run a prepared invoice above, or drop in your own PDF. The document opens on the left and each check reports on the right.</p></div></div>`;
+  const steps = (CONFIG?.stages || []).map((s, i) => `<div class="how-step ${s.key === "extract" ? "ai" : ""}"><div class="n">${i + 1}</div>
+    <b>${esc(SHORT[s.key] || s.title)}</b><span>${esc(HOW[s.key] || "")}</span></div>`).join("");
+  return `<div class="ws how"><div class="eyebrow">How each invoice is processed</div>
+    <h2 style="margin-top:4px">Nine stages, run live. Only the reading step uses AI. The rules decide.</h2>
+    <div class="how-grid">${steps}</div>
+    <div class="how-foot"><span><i class="ai"></i>AI model</span><span><i></i>Deterministic rules</span><span>Run an invoice above to watch it happen.</span></div></div>`;
 }
 
 async function runSample(name, btn) {
@@ -229,14 +245,18 @@ function updateRun(host, run) {
   if (!ws || ws.dataset.runId !== run.id) return;
   const st = UI[run.id];
   const running = run.status === "running" || run.status === "queued";
-  if (running) st.sawRunning = true;
+  if (running) { st.sawRunning = true; st.t0 = st.t0 || Date.now(); }
+  const prevStatus = st.stageStatus || {};
+  st.justDone = new Set(run.stages.filter((s) => prevStatus[s.key] === "running" && s.status !== "running").map((s) => s.key));
+  st.stageStatus = Object.fromEntries(run.stages.map((s) => [s.key, s.status]));
   if (run.status === "completed" && st.autoOpen) {
     run.stages.forEach((s) => { if (["warn", "hold", "reject"].includes(s.status) && s.key !== "decide") st.open.add(s.key); });
     st.autoOpen = false;
   }
   $("#wsHead", host).innerHTML = headHTML(run);
-  $("#rail", host).innerHTML = run.stages.map((s) => `<button class="rail-step ${s.status}" data-goto="${s.key}" title="${esc(s.title)}: ${esc(SLABEL[s.status] || s.status)}">
-      <i></i><span>${esc(SHORT[s.key] || s.title)}</span></button>`).join("");
+  $("#rail", host).innerHTML = run.stages.map((s, i) => `<button class="rail-step ${s.status}" data-goto="${s.key}" title="${esc(s.title)}: ${esc(SLABEL[s.status] || s.status)}">
+      <i>${railIcon(s.status, i)}</i><span>${esc(SHORT[s.key] || s.title)}</span><small>${s.duration_ms != null ? (s.duration_ms / 1000).toFixed(1) + "s" : s.status === "running" ? "…" : ""}</small></button>`).join("");
+  tickTimer(host, st, running);
   $$("[data-goto]", host).forEach((b) => (b.onclick = () => {
     st.tab = "pipeline"; st.open.add(b.dataset.goto); paintTabs(host, run);
     $(`[data-stage-row="${b.dataset.goto}"]`, host)?.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -255,12 +275,36 @@ function updateRun(host, run) {
       retry.disabled = true;
       try {
         await api(`/api/runs/${run.id}/retry`, { method: "POST" });
-        st.autoOpen = true; st.sawRunning = true;
+        st.autoOpen = true; st.sawRunning = true; st.t0 = null;
         watchRun(run.id, host);
       } catch (e) { retry.disabled = false; toast(e.message, true); }
     };
   }
   paintTabs(host, run);
+}
+
+const ICON = {
+  pass: '<svg viewBox="0 0 16 16"><path d="M3.5 8.5l3 3 6-7"/></svg>',
+  info: '<svg viewBox="0 0 16 16"><path d="M3.5 8.5l3 3 6-7"/></svg>',
+  warn: '<svg viewBox="0 0 16 16"><path d="M8 3.5v5.5M8 12.2v.3"/></svg>',
+  hold: '<svg viewBox="0 0 16 16"><path d="M6 4v8M10 4v8"/></svg>',
+  reject: '<svg viewBox="0 0 16 16"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/></svg>',
+  error: '<svg viewBox="0 0 16 16"><path d="M8 3.5v5.5M8 12.2v.3"/></svg>',
+  skipped: '<svg viewBox="0 0 16 16"><path d="M4.5 8h7"/></svg>',
+};
+function railIcon(status, i) { return ICON[status] || String(i + 1); }
+
+function tickTimer(host, st, running) {
+  clearInterval(st.timer);
+  st.timer = null;
+  if (!running) return;
+  const paint = () => {
+    const el = $(".elapsed", host);
+    if (!el || !document.body.contains(el)) { clearInterval(st.timer); return; }
+    el.textContent = ((Date.now() - st.t0) / 1000).toFixed(1) + " s";
+  };
+  paint();
+  st.timer = setInterval(paint, 100);
 }
 
 function headHTML(run) {
@@ -272,15 +316,17 @@ function headHTML(run) {
     ["Amount", run.total != null ? inr(run.total) : null],
     ["PO", run.po_number ? run.po_number + (run.po_inferred ? " (inferred)" : "") : n?.po_number ? n.po_number + " (printed)" : run.status === "completed" ? "None on invoice" : null],
   ].filter(([, v]) => v);
-  return `<div class="ws-title">${esc(run.filename)}</div>
-    ${facts.length ? `<div class="ws-facts">${facts.map(([k, v]) => `<div><span>${k}</span><b>${esc(v)}</b></div>`).join("")}</div>` : ""}
+  const live = run.status === "running" || run.status === "queued";
+  return `<div class="ws-title">${esc(run.filename)}${live ? `<span class="live-dot">${run.status === "queued" ? "Queued" : "Live"}</span>` : ""}</div>
+    ${facts.length ? `<div class="ws-facts">${facts.map(([k, v]) => `<div class="${k === "Amount" ? "big" : ""}"><span>${k}</span><b>${esc(v)}</b></div>`).join("")}</div>` : ""}
     <div class="ws-meta">Run <span class="mono">${esc(run.id)}</span>, received ${fmtTime(run.created_at)}${dur ? `, ${esc(dur)}` : ""}${run.extraction_method ? `. Read by ${esc(run.extraction_method.replace(/^pages \| /, ""))}` : ""}</div>`;
 }
 
 function stampHTML(run, fresh) {
   if (run.status === "running" || run.status === "queued") {
     const cur = run.stages.find((s) => s.status === "running");
-    return `<div class="working"><span class="spinner"></span>${run.status === "queued" ? "Queued" : esc(cur ? cur.title : "Starting")}…</div>`;
+    const done = run.stages.filter((s) => !["pending", "running"].includes(s.status)).length;
+    return `<div class="working"><span class="spinner"></span><span>${run.status === "queued" ? "Queued" : esc(cur ? cur.title : "Starting")}…<span class="sub-line">Stage ${Math.min(done + 1, run.stages.length)} of ${run.stages.length}</span></span><span class="elapsed"></span></div>`;
   }
   let d = run.decision || "ERROR";
   let small = d === "APPROVED_WITH_NOTES" ? "with notes" : d === "ON_HOLD" ? "needs review" : d === "APPROVED" ? "for payment" : d === "RETRY" ? "retry extraction" : "";
@@ -324,7 +370,7 @@ function verdictHTML(run) {
   const reasons = findings.length && !run.review_status?.match(/approved|rejected/)
     ? `<ul class="reasons">${findings.map((f) => `<li><span class="chip s-${f.status}">${SLABEL[f.status]}</span><span><b>${esc(f.title)}.</b> ${esc(f.message)}</span></li>`).join("")}</ul>` : "";
   const route = run.queue && !run.review_status?.match(/approved|rejected/)
-    ? `<dl class="route"><dt>Goes to</dt><dd>${esc(run.queue)}</dd><dt>Next step</dt><dd>${esc(run.next_action)}</dd></dl>` : "";
+    ? `<dl class="route"><dt>Goes to</dt><dd class="queue">${esc(run.queue)}</dd><dt>Next step</dt><dd>${esc(run.next_action)}</dd></dl>` : "";
   const reviewed = run.review_status && run.review_status !== "pending"
     ? `<div class="reviewed">${run.review_status === "approved" ? "Approved" : "Rejected"} by reviewer, ${fmtTime(run.reviewed_at)}${run.review_note ? `: “${esc(run.review_note)}”` : ""}</div>` : "";
   const retry = d === "RETRY" ? `<div style="margin-top:12px"><button class="btn small primary" id="retryBtn">Retry extraction</button></div>` : "";
@@ -339,7 +385,7 @@ function verdictHTML(run) {
       <button class="btn primary" id="rerunBtn">Rerun checks</button>
       </details></div>` : "";
   return `<div class="verdict d-${shown}">
-      <h2>${esc(preview ? `Preview · ${shown.replaceAll("_", " ").toLowerCase()}` : title)}</h2>
+      <h2><span class="v-icon">${{ APPROVED: "✓", APPROVED_WITH_NOTES: "✓", ON_HOLD: "❚❚", REJECTED: "✕" }[shown] || "!"}</span>${esc(preview ? `Preview · ${shown.replaceAll("_", " ").toLowerCase()}` : title)}</h2>
       ${preview ? `<p>Preview only. <a href="#/run/${encodeURIComponent(run.result?.original_run_id || "")}">Open original run</a></p>` : ""}
       <div class="sum">${esc(sum)}</div>
       ${reasons}${preview ? "" : route}${reviewed}${retry}
@@ -492,12 +538,13 @@ function tabBody(run, st) {
 
 function stageRow(s, st) {
   const open = st.open.has(s.key) && s.data;
+  const pop = st.justDone?.has(s.key) ? " just-done" : "";
   const dur = s.duration_ms != null ? (s.duration_ms / 1000).toFixed(2) + " s" : "";
   const summary = s.summary || (s.status === "pending" ? "Waiting" : s.status === "running" ? "Working…" : "");
-  return `<li class="stage ${s.status}${open ? " open" : ""}" data-stage-row="${s.key}">
+  return `<li class="stage ${s.status}${open ? " open" : ""}${pop}" data-stage-row="${s.key}">
     <button class="stage-top" data-stage="${s.key}" ${s.data ? "" : "disabled"} aria-expanded="${!!open}">
       <span class="mark">${SICON[s.status] ?? ""}</span>
-      <span class="stage-title">${esc(s.title)}</span>
+      <span class="stage-title">${esc(s.title)}${["warn", "hold", "reject", "error"].includes(s.status) ? `<span class="chip s-${s.status}">${SLABEL[s.status]}</span>` : ""}</span>
       <span class="stage-dur">${dur}</span>
       ${s.data ? '<span class="caret"></span>' : "<span></span>"}
     </button>
@@ -681,42 +728,69 @@ async function paintDashboard() {
   const reasons = s.stop_reasons || [];
   const maxR = Math.max(1, ...reasons.map((r) => r.count));
   const active = document.activeElement?.id === "dashSearch";
+  const counts = {
+    all: runs.length,
+    approved: runs.filter((r) => ["APPROVED", "APPROVED_WITH_NOTES"].includes(effective(r))).length,
+    hold: runs.filter((r) => r.decision === "ON_HOLD" && r.review_status === "pending").length,
+    rejected: runs.filter((r) => effective(r) === "REJECTED").length,
+  };
+  const KI = {
+    docs: '<svg viewBox="0 0 16 16"><path d="M4 2h5l3 3v9H4zM9 2v3h3"/></svg>',
+    bolt: '<svg viewBox="0 0 16 16"><path d="M9 1.5 3.5 9H8l-1 5.5L12.5 7H8z"/></svg>',
+    clock: '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M8 5v3l2 1.5"/></svg>',
+    check: '<svg viewBox="0 0 16 16"><path d="M3.5 8.5l3 3 6-7"/></svg>',
+    stop: '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M4 12 12 4"/></svg>',
+  };
+  const order = ["APPROVED", "APPROVED_WITH_NOTES", "ON_HOLD", "REJECTED"];
+  const C = 2 * Math.PI * 52;
+  let acc = 0;
+  const arcs = total ? order.filter((k) => by[k]).map((k) => {
+    const len = (by[k] / total) * C;
+    const seg = `<circle cx="70" cy="70" r="52" fill="none" stroke="${DCOLOR[k]}" stroke-width="18" stroke-dasharray="${Math.max(0, len - 2)} ${C}" stroke-dashoffset="${-acc}"><title>${DLABEL[k]}: ${by[k]}</title></circle>`;
+    acc += len;
+    return seg;
+  }).join("") : "";
   box.innerHTML = `
     <div class="kpis">
-      <div class="kpi"><div class="k">Invoices processed</div><div class="v">${s.completed}</div><div class="s">${s.failed ? s.failed + " couldn't be read, " : ""}avg ${s.avg_seconds ?? "—"} s each</div></div>
-      <div class="kpi"><div class="k">Paid with no human touch</div><div class="v">${s.straight_through_rate ?? "—"}${s.straight_through_rate != null ? "%" : ""}</div><div class="s">straight-through rate</div></div>
-      <div class="kpi"><div class="k">Waiting for review</div><div class="v" style="color:var(--hold)">${s.pending_review}</div><div class="s">${inrShort(s.held_value)} on hold</div></div>
-      <div class="kpi"><div class="k">Approved for payment</div><div class="v" style="color:var(--pass)">${inrShort(s.approved_value)}</div><div class="s">including reviewer approvals</div></div>
-      <div class="kpi"><div class="k">Payments stopped</div><div class="v" style="color:var(--reject)">${inrShort(s.blocked_value)}</div><div class="s">duplicates and rejected invoices</div></div>
+      <div class="kpi"><div class="k"><i>${KI.docs}</i>Invoices processed</div><div class="v">${s.completed}</div><div class="s">${s.failed ? s.failed + " couldn't be read · " : ""}avg ${s.avg_seconds ?? "—"} s each</div></div>
+      <div class="kpi"><div class="k"><i>${KI.bolt}</i>Straight-through</div><div class="v">${s.straight_through_rate ?? "—"}${s.straight_through_rate != null ? "%" : ""}</div><div class="meter"><i style="width:${s.straight_through_rate || 0}%"></i></div><div class="s">paid with no human touch</div></div>
+      <div class="kpi k-hold"><div class="k"><i>${KI.clock}</i>Waiting for review</div><div class="v" style="color:var(--hold)">${s.pending_review}</div><div class="s">${inrShort(s.held_value)} on hold</div></div>
+      <div class="kpi k-pass"><div class="k"><i>${KI.check}</i>Approved for payment</div><div class="v" style="color:var(--pass)">${inrShort(s.approved_value)}</div><div class="s">including reviewer approvals</div></div>
+      <div class="kpi k-reject"><div class="k"><i>${KI.stop}</i>Payments stopped</div><div class="v" style="color:var(--reject)">${inrShort(s.blocked_value)}</div><div class="s">duplicates and rejected invoices</div></div>
     </div>
     <div class="dash-row">
       <div class="panel panel-pad">
-        <div class="panel-head"><h2>Outcomes</h2><span class="muted">${total} decided, after any review</span></div>
-        <div class="mix">${total ? ["APPROVED", "APPROVED_WITH_NOTES", "ON_HOLD", "REJECTED"].map((k) => by[k] ? `<i style="flex:${by[k]};background:${DCOLOR[k]}" title="${DLABEL[k]}: ${by[k]}"></i>` : "").join("") : ""}</div>
-        <table class="mix-table" style="margin-top:10px">${["APPROVED", "APPROVED_WITH_NOTES", "ON_HOLD", "REJECTED"].map((k) => `<tr>
-          <td><span class="swatch" style="background:${DCOLOR[k]}"></span>${DLABEL[k]}</td><td class="num">${by[k] || 0}</td><td class="num">${inrShort(valueBy[k] || 0)}</td></tr>`).join("")}</table>
+        <div class="panel-head"><h2>Outcomes</h2><span class="muted">after any human review</span></div>
+        <div class="outcomes">
+          <div class="donut"><svg viewBox="0 0 140 140"><circle cx="70" cy="70" r="52" fill="none" stroke="var(--line2)" stroke-width="18"/>${arcs}</svg>
+            <div class="c"><div><b>${total}</b><span>decided</span></div></div></div>
+          <table class="mix-table">${order.map((k) => `<tr>
+            <td><span class="swatch" style="background:${DCOLOR[k]}"></span>${DLABEL[k]}</td><td class="num"><b>${by[k] || 0}</b></td><td class="num v">${inrShort(valueBy[k] || 0)}</td></tr>`).join("")}</table>
+        </div>
       </div>
       <div class="panel panel-pad">
-        <div class="panel-head"><h2>Why invoices stopped</h2><span class="muted">checks that held or rejected</span></div>
+        <div class="panel-head"><h2>Why invoices stopped</h2><span class="muted"><span class="swatch" style="background:var(--hold)"></span>held <span class="swatch" style="background:var(--reject);margin-left:8px"></span>rejected</span></div>
         ${reasons.length ? reasons.slice(0, 7).map((r) => `<div class="reason-row"><div>${esc(r.title)}<div class="rbar"><i class="${r.reject ? "rej" : ""}" style="width:${(r.count / maxR) * 100}%"></i></div></div><div class="num">${r.count}</div></div>`).join("")
           : `<p class="muted">Nothing has been held or rejected yet.</p>`}
       </div>
     </div>
     <div class="toolbar">
-      <div class="filters" role="group" aria-label="Filter runs">${[["all", "All"], ["approved", "Approved"], ["hold", "Needs review"], ["rejected", "Rejected"]].map(([k, l]) => `<button data-f="${k}" class="${DASH.filter === k ? "active" : ""}">${l}</button>`).join("")}</div>
+      <h2 style="margin-right:6px">Run history</h2>
+      <div class="filters" role="group" aria-label="Filter runs">${[["all", "All"], ["approved", "Approved"], ["hold", "Needs review"], ["rejected", "Rejected"]].map(([k, l]) => `<button data-f="${k}" class="${DASH.filter === k ? "active" : ""}">${l}<em>${counts[k]}</em></button>`).join("")}</div>
       <input class="search" id="dashSearch" placeholder="Search vendor, invoice or PO" value="${esc(DASH.q)}" aria-label="Search runs" />
-      <span class="muted" style="margin-left:auto;font-size:12.5px">Showing ${filtered.length} of ${runs.length}. Updates every 3 s.</span>
+      <span class="live-note">Showing ${filtered.length} of ${runs.length} · live</span>
     </div>
-    <div class="tbl-wrap"><table>
-      <tr><th>Received</th><th>Invoice</th><th class="num">Amount</th><th>PO</th><th>Outcome</th><th>Goes to</th><th class="num">Time</th></tr>
+    <div class="tbl-wrap"><table class="runs-tbl">
+      <tr><th>Received</th><th>Invoice</th><th class="num">Amount</th><th>PO</th><th>Stages</th><th>Outcome</th><th>Goes to</th><th class="num">Time</th></tr>
       ${filtered.map((r) => `<tr class="click" data-id="${esc(r.id)}" tabindex="0">
         <td style="white-space:nowrap">${fmtTime(r.created_at)}<span class="sub-line">${esc(r.source === "preview" ? "Rerun preview" : r.source === "upload" ? "Uploaded" : "Prepared sample")}</span></td>
-        <td><b>${esc(r.vendor_name || "Unknown vendor")}</b><span class="sub-line">${esc(r.invoice_number || r.filename)}</span></td>
-        <td class="num">${inr(r.total)}</td>
+        <td><b>${esc(r.vendor_name || "Unknown vendor")}</b><span class="sub-line mono">${esc(r.invoice_number || r.filename)}</span></td>
+        <td class="num"><b>${inr(r.total)}</b></td>
         <td style="white-space:nowrap"><span class="mono">${esc(r.po_number || "—")}</span>${r.po_inferred ? '<span class="sub-line">inferred</span>' : ""}</td>
+        <td><span class="dots">${(r.stage_marks || []).map((m) => `<i class="${esc(m.status)}" title="${esc(SHORT[m.key] || m.key)}: ${esc(SLABEL[m.status] || m.status)}"></i>`).join("")}</span></td>
         <td>${decisionChip(r)}<div class="clamp">${esc(r.summary || r.error || "")}</div></td>
-        <td style="font-size:12.5px;max-width:200px">${esc(r.queue || "—")}</td>
-        <td class="num">${r.duration_ms ? (r.duration_ms / 1000).toFixed(1) + " s" : "…"}</td></tr>`).join("") || `<tr><td colspan="7" class="empty">No runs ${runs.length ? "match this filter" : "yet"}. <a href="#/process">Process an invoice</a></td></tr>`}
+        <td style="font-size:12.5px;max-width:190px">${esc(r.queue || "—")}</td>
+        <td class="num mono" style="font-size:12px">${r.duration_ms ? (r.duration_ms / 1000).toFixed(1) + " s" : "…"}</td></tr>`).join("") || `<tr><td colspan="8" class="empty">No runs ${runs.length ? "match this filter" : "yet"}. <a href="#/process">Process an invoice</a></td></tr>`}
     </table></div>`;
   $$("[data-f]", box).forEach((b) => (b.onclick = () => { DASH.filter = b.dataset.f; paintDashboard(); }));
   const search = $("#dashSearch");
@@ -738,9 +812,9 @@ async function renderReview() {
     ${runs.length ? `<div class="queue">${runs.map((r) => `<a class="qrow" href="#/run/${esc(r.id)}">
       <div><div class="who">${esc(r.vendor_name || "Unknown vendor")}, ${esc(r.invoice_number || "no invoice number")}</div>
         <div class="why">${esc(r.summary)}</div>
-        <div class="owner">For ${esc(r.queue)}. ${esc(r.next_action)}</div></div>
+        <div class="owner"><span class="chip s-info">${esc(r.queue)}</span>${esc(r.next_action)}</div></div>
       <div class="amt">${inr(r.total)}<span class="sub-line" style="font-weight:400">held ${ago(r.finished_at || r.created_at)}</span></div>
-      <div style="text-align:right"><span class="btn small">Review</span></div>
+      <div style="text-align:right"><span class="btn small primary">Review →</span></div>
     </a>`).join("")}</div>` : `<div class="panel empty"><h2>Nothing waiting</h2><p>Held invoices appear here. <a href="#/process">Process an invoice</a></p></div>`}`;
   refreshBadge();
 }
