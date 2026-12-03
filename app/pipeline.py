@@ -173,7 +173,7 @@ def _run(run_id: str, path: Path):
                     rec = f"Posted to the AP ledger against {final_match['po_number']}; PO consumption updated."
                 else:
                     rec = f"Routed to {final_dec['queue']}. Next action: {final_dec['next_action']}"
-                result = dict(extracted={k: v for k, v in ex.items() if k != "raw_text"}, normalised=n,
+                result = dict(extracted={**ex, "raw_text": ex.get("raw_text", "")[:60000]}, normalised=n,
                               findings=current, match=final_match, decision=final_dec, llm_enabled=True)
                 db.x("UPDATE runs SET status='completed', finished_at=?, decision=?, summary=?, next_action=?, queue=?, "
                      "po_number=?, po_inferred=?, duration_ms=?, result_json=?, review_status=? WHERE id=?",
@@ -293,7 +293,7 @@ def review(run_id: str, action: str, note: str, po_number=None, corrections=None
                 ):
                     raise ValueError("Confirm only flagged fields with a readable value, or enter a correction.")
                 verified = sorted(set(ex.get("reviewed_fields", [])) | confirmed_fields | (changes.keys() - {"unreadable"}))
-                read = invoice_fields(fields, ex["pages"], verified)
+                read = invoice_fields(fields, ex["pages"], verified, page_text=ex.get("raw_text", ""))
                 ex = {**ex, **read, "reviewed_fields": verified}
                 result["reviewed_extraction"] = ex
                 if corrections:

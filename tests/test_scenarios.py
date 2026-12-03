@@ -132,9 +132,12 @@ def test_retry_and_correct():
     data = invoice_response(spec["inv"])
     response = dict(data, invoice_number=None, unreadable=["invoice_number"],
                     evidence=[row for row in data["evidence"] if row["field"] != "total"])
+    real_render = extract.render_pages
+    image_only = lambda path: [(img, "", "image only") for img, _, _ in real_render(path)]  # noqa: E731
+    # Image-only page: nothing in a text layer can back the uncited total, so the reviewer must confirm it.
     with patch.object(extract, "llm_provider", return_value="openai"), patch.object(
         extract, "openai_invoice", return_value=response
-    ):
+    ), patch.object(extract, "render_pages", image_only):
         assert client.post(f"/api/runs/{rid}/retry").status_code == 200
         held = wait(rid)
     assert held["decision"] == "ON_HOLD" and "READ-EVIDENCE" in rules_fired(held)

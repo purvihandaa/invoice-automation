@@ -9,6 +9,7 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
+import pdfplumber
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -128,6 +129,38 @@ def run_file(rid: str):
     return FileResponse(p, media_type="application/pdf")
 
 
+@app.get("/api/runs/{rid}/pages")
+def run_pages(rid: str):
+    p = db.UPLOADS / f"{Path(rid).name}.pdf"
+    if not p.exists():
+        raise HTTPException(404)
+    try:
+        with pdfplumber.open(p) as pdf:
+            return {"pages": len(pdf.pages)}
+    except Exception:
+        return {"pages": 0}
+
+
+@app.get("/api/runs/{rid}/pages/{n}.png")
+def run_page_image(rid: str, n: int):
+    p = db.UPLOADS / f"{Path(rid).name}.pdf"
+    if not p.exists():
+        raise HTTPException(404)
+    cache = db.UPLOADS / f"{Path(rid).name}.p{n}.png"
+    if not cache.exists():
+        try:
+            with pdfplumber.open(p) as pdf:
+                if not 1 <= n <= min(len(pdf.pages), 20):
+                    raise HTTPException(404)
+                page = pdf.pages[n - 1]
+                page.to_image(resolution=min(130, 1600 * 72 / max(page.width, page.height))).original.save(cache, format="PNG")
+        except HTTPException:
+            raise
+        except Exception:
+            raise HTTPException(422, "Page could not be rendered")
+    return FileResponse(cache, media_type="image/png", headers={"Cache-Control": "max-age=3600"})
+
+
 @app.get("/api/runs/{rid}/stream")
 async def stream(rid: str):
     run_detail(rid)  # 404 early
@@ -202,10 +235,21 @@ def stats():
     held_value = sum(r["total"] or 0 for r in done if r["decision"] == "ON_HOLD" and r["review_status"] == "pending")
     blocked_value = sum(r["total"] or 0 for r in done if effective(r) == "REJECTED")
     durs = [r["duration_ms"] for r in done if r["duration_ms"]]
+    reasons: dict[str, dict] = {}
+    for row in db.q("SELECT result_json FROM runs WHERE status='completed' AND decision IN ('ON_HOLD','REJECTED')"):
+        result = json.loads(row["result_json"] or "null") or {}
+        seen = set()
+        for f in result.get("findings") or []:
+            if f.get("status") in ("hold", "reject") and f.get("title") not in seen:
+                seen.add(f.get("title"))
+                entry = reasons.setdefault(f["title"], dict(title=f["title"], count=0, reject=0))
+                entry["count"] += 1
+                entry["reject"] += f["status"] == "reject"
     return dict(total=len(runs), completed=len(done), failed=len(runs) - len(done), by_decision=by,
                 straight_through_rate=round(auto / len(done) * 100, 1) if done else None,
                 pending_review=pending, approved_value=approved_value, held_value=held_value,
                 blocked_value=blocked_value,
+                stop_reasons=sorted(reasons.values(), key=lambda e: (-e["count"], e["title"])),
                 avg_seconds=round(sum(durs) / len(durs) / 1000, 1) if durs else None)
 
 

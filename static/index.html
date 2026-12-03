@@ -3,32 +3,31 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>AP Autopilot — Invoice to decision</title>
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%234f46e5'/><path d='M9 17l4 4 10-10' stroke='white' stroke-width='3' fill='none' stroke-linecap='round' stroke-linejoin='round'/></svg>" />
+  <title>AP Autopilot · Invoice to decision</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%230E5E6F'/><path d='M9 17l4 4 10-10' stroke='white' stroke-width='3' fill='none' stroke-linecap='round' stroke-linejoin='round'/></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
   <aside class="sidebar">
-    <div class="brand">
-      <div class="logo">✓</div>
-      <div>
-        <div class="brand-name">AP Autopilot</div>
-        <div class="brand-sub">Invoice → decision</div>
-      </div>
-    </div>
-    <nav>
-      <a href="#/process" data-nav="process"><span class="ico">⇪</span>Process invoice</a>
-      <a href="#/dashboard" data-nav="dashboard"><span class="ico">▦</span>Dashboard</a>
-      <a href="#/review" data-nav="review"><span class="ico">⚑</span>Review queue <span class="badge" id="reviewBadge" hidden>0</span></a>
-      <a href="#/master" data-nav="master"><span class="ico">☰</span>POs &amp; vendors</a>
+    <a class="brand" href="#/process">
+      <span class="logo" aria-hidden="true"><svg viewBox="0 0 32 32"><path d="M9 17l4 4 10-10" /></svg></span>
+      <span><span class="brand-name">AP Autopilot</span><span class="brand-sub">Invoice to payment decision</span></span>
+    </a>
+    <nav aria-label="Main">
+      <a href="#/process" data-nav="process"><svg viewBox="0 0 20 20"><path d="M10 3v10M6 7l4-4 4 4M4 13v3h12v-3" /></svg>Process invoice</a>
+      <a href="#/dashboard" data-nav="dashboard"><svg viewBox="0 0 20 20"><path d="M3 16h14M5 13V9M9 13V5M13 13v-6" /></svg>Dashboard</a>
+      <a href="#/review" data-nav="review"><svg viewBox="0 0 20 20"><path d="M5 17V3M5 4h9l-2 3 2 3H5" /></svg>Review queue<span class="badge" id="reviewBadge" hidden>0</span></a>
+      <a href="#/master" data-nav="master"><svg viewBox="0 0 20 20"><path d="M3 5h14M3 10h14M3 15h14" /></svg>POs and vendors</a>
     </nav>
-    <div class="side-foot">
-      <div class="side-label">Company</div>
-      <div class="side-val" id="buyerName">—</div>
-      <div class="side-label">Extraction engine</div>
-      <div class="side-val" id="engine">—</div>
-      <div class="side-label">Tolerances</div>
-      <div class="side-val" id="tolerances">—</div>
+    <dl class="side-foot">
+      <dt>Buyer</dt><dd id="buyerName">…</dd>
+      <dt>Reads invoices with</dt><dd id="engine">…</dd>
+      <dt>Tolerances</dt><dd id="tolerances">…</dd>
+    </dl>
+    <div class="side-reset">
       <button class="btn ghost small" id="resetBtn" title="Clear all runs and restore the seeded invoice history">Reset demo data</button>
       <div class="confirm-reset" id="resetConfirm" hidden>
         <span>Delete all runs?</span>
@@ -38,7 +37,7 @@
     </div>
   </aside>
   <main id="view"></main>
-  <div id="toast" class="toast" hidden></div>
+  <div id="toast" class="toast" role="status" hidden></div>
   <script src="app.js"></script>
 </body>
 </html>

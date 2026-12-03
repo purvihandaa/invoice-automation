@@ -38,13 +38,18 @@ Railway, Fly.io or any Docker host also work: `docker build -t ap-autopilot . &&
 ```bash
 ./run_tests.sh          # decisions and vision request payloads with mocked model responses
 ./run_tests.sh --ocr    # + OCR stress test: 27 noisy scans, field-level accuracy
+python scripts/check_live.py                          # all 9 samples through the REAL model (needs a key)
+python scripts/check_live.py gpt-4.1-mini gpt-5.4-mini  # compare models side by side
 ```
+
+`check_live.py` uses a throwaway database, so demo data is untouched. On a mismatch it prints what the model read and what the checks used.
 
 | Suite | What it proves |
 |---|---|
 | `test_scenarios.py` | All 9 demo invoices give the expected decision **for the expected reason**; re-submitting an approved invoice is caught as a duplicate; reviewer approval updates PO consumption; non-PDF input is refused |
 | `test_robustness.py` | Unseen variants: a vendor in another vendor's layout, a scanned invoice, wrong total, wrong GST type (IGST vs CGST+SGST), price above tolerance, blocked vendor |
 | `test_llm_path.py` | All three provider payloads for multipage invoices, model-only fields and retryable failure |
+| `test_model_slips.py` | Slips seen with real models: missing row citations (backed by page text instead), wrong GST-inclusive flag (decided by the invoice arithmetic), image-only pages still held |
 | `ocr_stress.py` | Standalone local OCR diagnostic on 27 degraded scans. Requires Tesseract and Poppler. |
 
 ## Project layout
@@ -74,7 +79,7 @@ DEMO_SCRIPT.md   5-minute video script + live-interview run order + likely quest
 | `OPENAI_API_KEY` | - | enables OpenAI vision extraction |
 | `OPENROUTER_API_KEY` | - | enables OpenRouter vision extraction |
 | `LLM_PROVIDER` | `auto` | `openai`, `openrouter`, or `anthropic`. Auto picks the first configured provider in this order: Claude, OpenAI, OpenRouter |
-| `OPENAI_MODEL` | `gpt-4.1-mini` | OpenAI extraction model |
+| `OPENAI_MODEL` | `gpt-5.4-mini` | OpenAI extraction model |
 | `OPENROUTER_MODEL` | `google/gemma-4-26b-a4b-it:free` | OpenRouter model ID. Choose a model with image input and JSON output |
 | `LLM_MODEL` | `claude-sonnet-5-5` | Claude extraction model |
 | `PRICE_TOLERANCE_PCT` | `2` | allowed unit-price increase over PO |

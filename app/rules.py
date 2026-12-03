@@ -172,6 +172,17 @@ def validate(n: dict, ex: dict, master) -> list[dict]:
                          f"shows {' + '.join(sorted(types))}; input tax credit would be lost.", "tax"))
     elif not types:
         out.append(F("GST-TYPE", "GST type", "warn", "No GST shown on the invoice."))
+    basis = n.get("tax_basis") or ""
+    if basis.startswith("corrected"):
+        why = ("the invoice says prices include GST" if basis.endswith("wording")
+               else "line amounts add up to the grand total" if n["tax_inclusive"]
+               else "line amounts plus tax add up to the grand total")
+        out.append(F("TAX-BASIS-FIX", "Tax basis", "info",
+                     f"Treated as {'GST-inclusive' if n['tax_inclusive'] else 'GST on top'} because {why}. "
+                     "The model's reading said otherwise."))
+    if n["tax_inclusive"] and n.get("gst_rate_source") == "page text":
+        out.append(F("TAX-RATE-PAGE", "GST rate", "info",
+                     f"No tax row was extracted; used the {n['gst_rate']:g}% rate printed on the invoice."))
     if n["tax_inclusive"] and n["gst_rate"] is not None:
         out.append(F("TAX-INCL", "Tax-inclusive pricing", "info",
                      f"Prices include GST; converted to pre-tax values at {n['gst_rate']:g}% before comparing with the PO."))

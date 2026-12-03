@@ -382,7 +382,7 @@ PROVIDER_KEYS = {"anthropic": "ANTHROPIC_API_KEY", "openai": "OPENAI_API_KEY", "
 PROVIDER_NAMES = {"anthropic": "Claude", "openai": "OpenAI", "openrouter": "OpenRouter"}
 PROVIDER_MODELS = {
     "anthropic": ("LLM_MODEL", "claude-sonnet-5-5"),
-    "openai": ("OPENAI_MODEL", "gpt-4.1-mini"),
+    "openai": ("OPENAI_MODEL", "gpt-5.4-mini"),
     "openrouter": ("OPENROUTER_MODEL", "google/gemma-4-26b-a4b-it:free"),
 }
 JSON_EXTRACTION_PROMPT = (
@@ -572,9 +572,46 @@ def validate_shape(value, schema, path="invoice"):
             validate_shape(item, schema["items"], f"{path}.{index}")
 
 
-def invoice_fields(d: dict, pages: int, verified: list[str] | None = None) -> dict:
+def _squash(text: str) -> str:
+    return re.sub(r"[\s,₹]", "", (text or "").lower())
+
+
+def _in_text(value, hay: tuple[str, str]) -> bool:
+    """True when a value read by the model also appears in the page's own text (embedded or OCR).
+    hay = (text with commas/₹ removed but spaces kept, text with all spacing removed)."""
+    numbers, squashed = hay
+    if value is None or not squashed:
+        return False
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        v = float(value)
+        if v == 0:
+            return False
+        forms = {f"{v:.2f}", f"{v:g}"}
+        if v.is_integer():
+            forms.add(str(int(v)))
+        return any(re.search(r"(?<![\d.])" + re.escape(f) + r"(?![\d])", numbers) for f in forms)
+    needle = _squash(str(value))
+    return len(needle) >= 3 and needle in squashed
+
+
+def invoice_fields(d: dict, pages: int, verified: list[str] | None = None, page_text: str = "") -> dict:
     validate_shape(d, LLM_SCHEMA)
+    hay = (re.sub(r"[,₹]", "", (page_text or "").lower()), _squash(page_text))
     evidenced = {e["field"] for e in d["evidence"] if 1 <= e["page"] <= pages and e["text"].strip()}
+    # A value is also backed when the document's own text layer / OCR contains it, so a model that
+    # skips citations is not penalised on text PDFs. Image-only pages still need a citation.
+    grounded = set()
+    for field in ("vendor_name", "vendor_gstin", "buyer_gstin", "invoice_number", "invoice_date",
+                  "po_reference", "subtotal", "total", "balance_due", "bank_account_no", "bank_ifsc"):
+        if _in_text(d.get(field), hay):
+            grounded.add(field)
+    for index, tax in enumerate(d["taxes"]):
+        if _in_text(tax.get("amount"), hay):
+            grounded.add(f"taxes.{index}")
+    for index, row in enumerate(d["lines"]):
+        if _in_text(row.get("amount"), hay) and _in_text(row.get("unit_price"), hay):
+            grounded.add(f"lines.{index}")
+    evidenced |= grounded
     verified = set(verified or [])
     issues = {field for field in d["unreadable"] if field not in verified and field.split(".")[0] not in verified}
     required_evidence = ("vendor_name", "vendor_gstin", "buyer_gstin", "invoice_number",
@@ -613,7 +650,7 @@ def invoice_fields(d: dict, pages: int, verified: list[str] | None = None) -> di
         bank=dict(account_no=re.sub(r"\D", "", d.get("bank_account_no") or "") or None,
                   ifsc=d.get("bank_ifsc"), bank_name=d.get("bank_name")),
         balance_due=d.get("balance_due"), evidence=d["evidence"], fields=d,
-        reading_issues=sorted(issues), confidence={}, notes=[],
+        reading_issues=sorted(issues), confidence={}, notes=[], text_grounded=sorted(grounded),
     )
 
 
@@ -679,7 +716,7 @@ def extract(pdf_path: Path) -> dict:
     model = llm_model(provider)
     try:
         fields = readers[provider](pages, model)
-        result = invoice_fields(fields, len(pages))
+        result = invoice_fields(fields, len(pages), page_text="\n".join(hint for _, hint, _ in pages))
     except Exception as exc:
         status = getattr(getattr(exc, "response", None), "status_code", None) or getattr(exc, "status_code", None)
         if isinstance(exc, ImportError) and "socksio" in str(exc):

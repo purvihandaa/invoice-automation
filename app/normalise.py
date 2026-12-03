@@ -75,6 +75,54 @@ def resolve_vendor(name: str | None, gstins: list[dict], master, buyer_gstin: st
     return None, info
 
 
+INCLUSIVE_CUE = re.compile(
+    r"(?<!not )(?<!ex)(?:\bincl\.?|\binclusive)\s*(?:of\s*)?(?:all\s*)?(?:gst|igst|taxes?)\b"
+    r"|\b(?:gst|igst|tax(?:es)?)\s*(?:is\s*|are\s*)?included\b")
+RATE_ON_PAGE = re.compile(r"\b(igst|cgst|sgst|utgst|gst)\b[^\n%]{0,30}?(\d{1,2}(?:\.\d+)?)\s*%")
+
+
+def _printed(value, page: str) -> bool:
+    if value is None:
+        return False
+    flat = page.replace(",", "")
+    v = float(value)
+    forms = {f"{v:.2f}", f"{v:g}"} | ({str(int(v))} if v.is_integer() else set())
+    return any(re.search(r"(?<![\d.])" + re.escape(f) + r"(?![\d])", flat) for f in forms)
+
+
+def tax_basis(ex: dict, tax_total, total, page: str) -> tuple[bool, str]:
+    """Decide whether line amounts include GST, preferring evidence from the invoice over the model's flag.
+
+    1. Arithmetic: lines = grand total means GST is inside; lines + tax = total means it is on top. Only trusted
+       when the total it relies on is printed on the page (or there is no page text to check against).
+    2. Wording printed on the page ("Rate (incl. GST)", "GST included").
+    3. The model's flag."""
+    stated = bool(ex.get("tax_inclusive"))
+    lines = ex.get("lines") or []
+    total_trusted = total is not None and (not page.strip() or _printed(total, page))
+    if lines and total and tax_total and total_trusted:
+        line_sum = sum(l["amount"] for l in lines)
+        tol = max(1.0, abs(total) * 0.001)
+        incl_fits = abs(line_sum - total) <= tol
+        excl_fits = abs(line_sum + tax_total - total) <= tol
+        if incl_fits != excl_fits:
+            return incl_fits, "as read" if incl_fits == stated else "corrected by arithmetic"
+    if INCLUSIVE_CUE.search(page):
+        return True, "as read" if stated else "corrected by page wording"
+    return stated, "as read"
+
+
+def rate_from_page(page: str):
+    found = {}
+    for kind, rate in RATE_ON_PAGE.findall(page):
+        found.setdefault(kind, float(rate))
+    if "igst" in found:
+        return found["igst"]
+    if "cgst" in found and ("sgst" in found or "utgst" in found):
+        return found["cgst"] + found.get("sgst", found.get("utgst"))
+    return found.get("gst")
+
+
 def normalise(ex: dict, master) -> dict:
     buyer_gstin = master.buyer["gstin"]
     vendor, vinfo = resolve_vendor(ex.get("vendor_name"), ex.get("gstins", []), master, buyer_gstin)
@@ -92,15 +140,25 @@ def normalise(ex: dict, master) -> dict:
     tax_total = ex.get("tax_total")
     total = ex.get("total")
     subtotal = ex.get("subtotal")
-    inclusive = bool(ex.get("tax_inclusive"))
+    page = (ex.get("raw_text") or "").lower()
+    inclusive, inclusive_basis = tax_basis(ex, tax_total, total, page)
+    rate_source = "as read"
+    if inclusive and not rate:
+        rate = rate_from_page(page)
+        rate_source = "page text" if rate else "missing"
     lines = []
     divisor = 1 + rate / 100 if inclusive and rate and rate > 0 else 1.0
     for ln in ex.get("lines") or []:
         lines.append(dict(ln, unit_price_ex_tax=round(ln["unit_price"] / divisor, 4),
                           amount_ex_tax=round(ln["amount"] / divisor, 2)))
     if inclusive:
-        if subtotal is None and total is not None and tax_total is not None:
-            subtotal = round(total - tax_total, 2)
+        # The pre-tax value of an inclusive invoice comes from the invoice itself; a "subtotal" equal to the
+        # inclusive grand total is the total misfiled, not a taxable value.
+        if subtotal is None or (total is not None and rate and abs(subtotal - total) <= 1.0):
+            if total is not None and tax_total:
+                subtotal = round(total - tax_total, 2)
+            elif lines and divisor != 1.0:
+                subtotal = round(sum(l["amount_ex_tax"] for l in lines), 2)
     elif subtotal is None and lines:
         subtotal = round(sum(l["amount"] for l in lines), 2)
 
@@ -117,7 +175,7 @@ def normalise(ex: dict, master) -> dict:
         po_reference_raw=ex.get("po_reference"),
         po_number=norm_po(ex.get("po_reference")),
         currency=ex.get("currency") or "INR",
-        tax_inclusive=inclusive, gst_rate=rate, tax_types=tax_types,
+        tax_inclusive=inclusive, tax_basis=inclusive_basis, gst_rate=rate, gst_rate_source=rate_source, tax_types=tax_types,
         supply_type=("intra-state" if vendor_state == buyer_state else "inter-state") if vendor_state else None,
         subtotal=subtotal, tax_total=tax_total, total=total,
         lines=lines, bank=ex.get("bank") or {},
