@@ -30,7 +30,7 @@ The local Windows launcher defaults to OpenRouter when its key is configured. Fr
 
 **Render (free, easiest):** push this folder to a GitHub repo → Render → *New → Blueprint* → pick the repo. `render.yaml` and the `Dockerfile` build the app. Set your selected provider and its API key in Render's environment settings. You get a public `https://ap-autopilot-xxxx.onrender.com` URL.
 
-- Render's free tier sleeps after ~15 min idle. **The first load may take a minute.
+- Render's free tier sleeps after ~15 min idle. The first load may take a minute.
 - The SQLite file lives on the container disk, so a redeploy starts clean. That's fine for a demo, and the *Reset demo data* button does the same on purpose.
 
 Railway, Fly.io or any Docker host also work: `docker build -t ap-autopilot . && docker run -p 8000:8000 ap-autopilot`.
@@ -70,7 +70,6 @@ data/            vendor master, POs, PO lines with goods-receipt qty, invoices p
 samples/         9 demo invoices (3 layouts, 2 scanned) + manifest
 scripts/generate_data.py   regenerates data/ and samples/
 DESIGN.md        process map, rules, edge cases, assumptions, trade-offs
-DEMO_SCRIPT.md   5-minute video script + live-interview run order + likely questions
 ```
 
 ## Configuration (env vars)
