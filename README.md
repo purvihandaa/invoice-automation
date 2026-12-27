@@ -1,6 +1,6 @@
 # AP Autopilot — invoice PDF → reasoned decision
 
-Zamp ASA case study · **PS-1 Finance / AP**
+AI-assisted accounts payable automation 
 
 A working accounts-payable process. It takes a vendor invoice PDF (text or scanned), reads it, validates it, checks the vendor and bank details, detects duplicates, matches it line by line against the PO and goods receipt (including what was already billed), and produces **Approved / Approved with notes / On hold / Rejected**. Every decision carries a reason, a queue and a next action. The UI shows each stage live, a dashboard covers all runs, and a review queue handles the human-in-the-loop step.
 
@@ -24,11 +24,11 @@ Set `OPENAI_API_KEY`, `OPENROUTER_API_KEY` or `ANTHROPIC_API_KEY`, and select th
 
 The local Windows launcher defaults to OpenRouter when its key is configured. From the project directory, run `.\runtime\run-local.cmd openai` or `.\runtime\run-local.cmd openrouter` to select a provider explicitly. It reads keys from the environment or the ignored `runtime` directory.
 
-## Deploy (live link for the submission)
+## Deploy (https://invoice-automation-4odi.onrender.com/)
 
 **Render (free, easiest):** push this folder to a GitHub repo → Render → *New → Blueprint* → pick the repo. `render.yaml` and the `Dockerfile` build the app. Set your selected provider and its API key in Render's environment settings. You get a public `https://ap-autopilot-xxxx.onrender.com` URL.
 
-- Render's free tier sleeps after ~15 min idle. **Open the link a minute before the interview** to wake it.
+- Render's free tier sleeps after ~15 min idle. **The first load may take a minute.
 - The SQLite file lives on the container disk, so a redeploy starts clean. That's fine for a demo, and the *Reset demo data* button does the same on purpose.
 
 Railway, Fly.io or any Docker host also work: `docker build -t ap-autopilot . && docker run -p 8000:8000 ap-autopilot`.
