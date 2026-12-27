@@ -2,6 +2,8 @@
 
 AI-assisted accounts payable automation 
 
+**Live demo:** https://invoice-automation-4odi.onrender.com/ (first load may take a minute)
+
 A working accounts-payable process. It takes a vendor invoice PDF (text or scanned), reads it, validates it, checks the vendor and bank details, detects duplicates, matches it line by line against the PO and goods receipt (including what was already billed), and produces **Approved / Approved with notes / On hold / Rejected**. Every decision carries a reason, a queue and a next action. The UI shows each stage live, a dashboard covers all runs, and a review queue handles the human-in-the-loop step.
 
 ```
@@ -24,7 +26,7 @@ Set `OPENAI_API_KEY`, `OPENROUTER_API_KEY` or `ANTHROPIC_API_KEY`, and select th
 
 The local Windows launcher defaults to OpenRouter when its key is configured. From the project directory, run `.\runtime\run-local.cmd openai` or `.\runtime\run-local.cmd openrouter` to select a provider explicitly. It reads keys from the environment or the ignored `runtime` directory.
 
-## Deploy (https://invoice-automation-4odi.onrender.com/)
+## Deploy 
 
 **Render (free, easiest):** push this folder to a GitHub repo → Render → *New → Blueprint* → pick the repo. `render.yaml` and the `Dockerfile` build the app. Set your selected provider and its API key in Render's environment settings. You get a public `https://ap-autopilot-xxxx.onrender.com` URL.
 
